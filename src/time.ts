@@ -413,26 +413,12 @@ export function varaAt(date: Date, loc: GeoLocation): Vara | null {
 // convention as documented in classical Jyotiṣa texts.
 
 /**
- * Helper: fetch sunrise for `date` in `loc`. Searches the same local day.
- */
-function getSunrise(date: Date, loc: GeoLocation): Date | null {
-  return riseSet("rise", date, loc);
-}
-
-/**
- * Helper: fetch sunset for `date` in `loc`.
- */
-function getSunset(date: Date, loc: GeoLocation): Date | null {
-  return riseSet("set", date, loc);
-}
-
-/**
  * Helper: fetch sunrise for the **next** local calendar day after `date`.
  * Searches from the next day's local midnight.
  */
-function getNextSunrise(date: Date, loc: GeoLocation): Date | null {
+function getNextSunrise(date: Date, loc: GeoLocation, findRiseSet: typeof riseSet): Date | null {
   const nextDayStart = nextLocalDayStartUTC(date, loc.timeZone);
-  return riseSet("rise", nextDayStart, loc);
+  return findRiseSet("rise", nextDayStart, loc);
 }
 
 // ---------------------------------------------------------------------------
@@ -450,9 +436,9 @@ function getNextSunrise(date: Date, loc: GeoLocation): Date | null {
  * CALIBRATION: exact boundaries are validated against Drik Panchang
  * fixtures in Phase 4.
  */
-export function sunriseWindow(date: Date, loc: GeoLocation): TimeWindow | null {
-  const sr = getSunrise(date, loc);
-  const ss = getSunset(date, loc);
+export function sunriseWindow(date: Date, loc: GeoLocation, findRiseSet = riseSet): TimeWindow | null {
+  const sr = findRiseSet("rise", date, loc);
+  const ss = findRiseSet("set", date, loc);
   if (!sr || !ss) return null;
   const D = ss.getTime() - sr.getTime();
   return { start: sr, end: new Date(sr.getTime() + D / 5) };
@@ -485,9 +471,9 @@ export function pratahkala(date: Date, loc: GeoLocation): TimeWindow | null {
  *
  *   (Earlier draft = D/2 "solar noon"; the 3·D/5 end is the calibrated value.)
  */
-export function purvahna(date: Date, loc: GeoLocation): TimeWindow | null {
-  const sr = getSunrise(date, loc);
-  const ss = getSunset(date, loc);
+export function purvahna(date: Date, loc: GeoLocation, findRiseSet = riseSet): TimeWindow | null {
+  const sr = findRiseSet("rise", date, loc);
+  const ss = findRiseSet("set", date, loc);
   if (!sr || !ss) return null;
   const D = ss.getTime() - sr.getTime();
   return { start: sr, end: new Date(sr.getTime() + (3 * D) / 5) };
@@ -502,9 +488,9 @@ export function purvahna(date: Date, loc: GeoLocation): TimeWindow | null {
  * CALIBRATION: exact boundaries are validated against Drik Panchang
  * fixtures in Phase 4.
  */
-export function madhyahna(date: Date, loc: GeoLocation): TimeWindow | null {
-  const sr = getSunrise(date, loc);
-  const ss = getSunset(date, loc);
+export function madhyahna(date: Date, loc: GeoLocation, findRiseSet = riseSet): TimeWindow | null {
+  const sr = findRiseSet("rise", date, loc);
+  const ss = findRiseSet("set", date, loc);
   if (!sr || !ss) return null;
   const D = ss.getTime() - sr.getTime();
   return {
@@ -522,9 +508,9 @@ export function madhyahna(date: Date, loc: GeoLocation): TimeWindow | null {
  * CALIBRATION: exact boundaries are validated against Drik Panchang
  * fixtures in Phase 4.
  */
-export function aparahna(date: Date, loc: GeoLocation): TimeWindow | null {
-  const sr = getSunrise(date, loc);
-  const ss = getSunset(date, loc);
+export function aparahna(date: Date, loc: GeoLocation, findRiseSet = riseSet): TimeWindow | null {
+  const sr = findRiseSet("rise", date, loc);
+  const ss = findRiseSet("set", date, loc);
   if (!sr || !ss) return null;
   const D = ss.getTime() - sr.getTime();
   return {
@@ -545,9 +531,9 @@ export function aparahna(date: Date, loc: GeoLocation): TimeWindow | null {
  * CALIBRATION: exact boundaries are validated against Drik Panchang
  * fixtures in Phase 4.
  */
-export function pradosha(date: Date, loc: GeoLocation): TimeWindow | null {
-  const sr = getSunrise(date, loc);
-  const ss = getSunset(date, loc);
+export function pradosha(date: Date, loc: GeoLocation, findRiseSet = riseSet): TimeWindow | null {
+  const sr = findRiseSet("rise", date, loc);
+  const ss = findRiseSet("set", date, loc);
   if (!sr || !ss) return null;
   const D = ss.getTime() - sr.getTime();
   const dayMuhurta = D / 15;
@@ -571,9 +557,9 @@ export function pradosha(date: Date, loc: GeoLocation): TimeWindow | null {
  * CALIBRATION: exact boundaries are validated against Drik Panchang
  * fixtures in Phase 4.
  */
-export function nishita(date: Date, loc: GeoLocation): TimeWindow | null {
-  const ss = getSunset(date, loc);
-  const nextSr = getNextSunrise(date, loc);
+export function nishita(date: Date, loc: GeoLocation, findRiseSet = riseSet): TimeWindow | null {
+  const ss = findRiseSet("set", date, loc);
+  const nextSr = getNextSunrise(date, loc, findRiseSet);
   if (!ss || !nextSr) return null;
   const N = nextSr.getTime() - ss.getTime();
   const nightMuhurta = N / 15;
@@ -600,9 +586,9 @@ export function nishita(date: Date, loc: GeoLocation): TimeWindow | null {
  * CALIBRATION: exact boundaries are validated against Drik Panchang
  * fixtures in Phase 4.
  */
-export function brahmaMuhurta(date: Date, loc: GeoLocation): TimeWindow | null {
-  const sr = getSunrise(date, loc);
-  const ss = getSunset(date, loc);
+export function brahmaMuhurta(date: Date, loc: GeoLocation, findRiseSet = riseSet): TimeWindow | null {
+  const sr = findRiseSet("rise", date, loc);
+  const ss = findRiseSet("set", date, loc);
   if (!sr || !ss) return null;
   const D = ss.getTime() - sr.getTime();
   const dayMuhurta = D / 15;
@@ -620,9 +606,9 @@ export function brahmaMuhurta(date: Date, loc: GeoLocation): TimeWindow | null {
  * Jayanti, chosen (with max-window-fraction) as the day whose daylight holds the
  * larger portion of Jyeṣṭha Amāvāsyā. Returns null at polar latitudes.
  */
-export function daytime(date: Date, loc: GeoLocation): TimeWindow | null {
-  const sr = getSunrise(date, loc);
-  const ss = getSunset(date, loc);
+export function daytime(date: Date, loc: GeoLocation, findRiseSet = riseSet): TimeWindow | null {
+  const sr = findRiseSet("rise", date, loc);
+  const ss = findRiseSet("set", date, loc);
   if (!sr || !ss) return null;
   return { start: sr, end: ss };
 }
@@ -640,8 +626,8 @@ export function daytime(date: Date, loc: GeoLocation): TimeWindow | null {
  *
  * Returns null if the day has no sunrise (polar).
  */
-export function arunodaya(date: Date, loc: GeoLocation): TimeWindow | null {
-  const sr = getSunrise(date, loc);
+export function arunodaya(date: Date, loc: GeoLocation, findRiseSet = riseSet): TimeWindow | null {
+  const sr = findRiseSet("rise", date, loc);
   if (!sr) return null;
   const GHATIKA_MS = 24 * 60 * 1000;
   return {
@@ -683,8 +669,8 @@ function dayEighth(sr: Date, D: number, seg: number): TimeWindow {
 
 /** Common sunrise/sunset/day-length fetch; null at polar latitudes. */
 function dayArc(date: Date, loc: GeoLocation): { sr: Date; D: number } | null {
-  const sr = getSunrise(date, loc);
-  const ss = getSunset(date, loc);
+  const sr = riseSet("rise", date, loc);
+  const ss = riseSet("set", date, loc);
   if (!sr || !ss) return null;
   const D = ss.getTime() - sr.getTime();
   if (D <= 0) return null;
@@ -795,8 +781,9 @@ export function dayMuhurtas(date: Date, loc: GeoLocation): DayMuhurtaWindows {
 export function sankrantiPunyaKala(
   moment: Date,
   loc: GeoLocation,
+  findRiseSet = riseSet,
 ): TimeWindow | null {
-  const ss = getSunset(moment, loc);
+  const ss = findRiseSet("set", moment, loc);
   if (!ss) return null;
 
   if (moment.getTime() <= ss.getTime()) {
@@ -805,9 +792,9 @@ export function sankrantiPunyaKala(
   } else {
     // Saṅkrānti after sunset: shift to next day — start at next sunrise,
     // end at next day's sunset.
-    const nextSr = getNextSunrise(moment, loc);
+    const nextSr = getNextSunrise(moment, loc, findRiseSet);
     if (!nextSr) return null;
-    const nextSs = getSunset(nextSr, loc);
+    const nextSs = findRiseSet("set", nextSr, loc);
     if (!nextSs) return null;
     return { start: nextSr, end: nextSs };
   }

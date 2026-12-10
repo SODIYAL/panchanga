@@ -323,16 +323,15 @@ npm install              # install dependencies
 npm test                 # vitest run — unit suites + Drik-Panchang conformance
 npm run build            # tsc → dist/ (ESM .js + .d.ts + source/declaration maps)
 npm run audit:ephemeris  # differential audit vs the Swiss Ephemeris → EPHEMERIS_AUDIT.md
+npm run audit:ephemeris -- --fast  # 2026–2027 smoke run → scratch/EPHEMERIS_AUDIT.fast.md
 ```
 
-The **ephemeris audit** measures every aṅga boundary and replays every festival-date
-decision (2024–2032 × 4 cities) against the Swiss Ephemeris (see
-[`EPHEMERIS_AUDIT.md`](EPHEMERIS_AUDIT.md)). After two empirical calibrations — the
-Lahiri realization to Swiss `SE_SIDM_LAHIRI` (anchor + IAU 2006; pinned by Drik's 2031
-London Makar Saṅkrānti; see `src/ayanamsha.ts`) and the elongation to the apparent-place
-pairing (+16.48″, the solar aberration) — tithi boundaries agree within **10 s**,
-saṅkrānti instants within 40 s, and **zero** of ~6,700 festival decisions are
-ephemeris-sensitive.
+The **ephemeris audit** compares tithi, nakṣatra, and saṅkrānti boundaries, Lahiri
+ayanāṁśa, and sampled horizon events against Swiss Ephemeris. It replays the
+default Smārta festival rules for 2024–2032 in four cities with Swiss positions
+and then with Swiss rise/set times as well. The report shows date changes,
+missing dates with diagnostics, and the smallest tithi-to-window gaps.
+Use `--output <path>` to write to a custom location. [Full audit report](EPHEMERIS_AUDIT.md)
 
 Tests live in `test/` (525 cases): per-module unit suites, the jyotiṣa suites (Swiss
 differential validation of grahas/nodes/lagna, BPHS varga & daśā rules, aṣṭakūṭa tables,

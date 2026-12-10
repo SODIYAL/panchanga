@@ -23,6 +23,8 @@
  * (`src/rules.ts`) and the Drik-Panchang conformance gate are Task 5b/Phase 4.
  */
 
+import { Body } from "astronomy-engine";
+
 import type {
   FestivalRule,
   FestivalResult,
@@ -53,8 +55,6 @@ import {
   startOfLocalDayUTC,
   nextLocalDayStartUTC,
   localDayString,
-  moonrise,
-  sunset,
   riseSet,
   sankrantiPunyaKala,
   sunriseWindow,
@@ -447,28 +447,51 @@ export function selectDayByPervasion(
 
 const DAY_MS = 86_400_000;
 
+interface FestivalEphemeris {
+  /** Refine the tithi in the lunation already selected by the calendar. */
+  refineTithi?: (interval: TimeWindow, tithi: number) => TimeWindow;
+  bhadraIntervals: (around: Date) => readonly TimeWindow[];
+  nakshatraAt: (date: Date) => number;
+  solarIngress: typeof solarIngress;
+  siderealSunRashi: (date: Date) => number;
+  riseSet: typeof riseSet;
+}
+
+const engineEphemeris: FestivalEphemeris = {
+  bhadraIntervals,
+  nakshatraAt,
+  solarIngress,
+  siderealSunRashi,
+  riseSet,
+};
+
 /** Map a `Kala` window name to its `time.ts` window function. */
-function kalaWindow(kala: Kala, dayInstant: Date, loc: GeoLocation): TimeWindow | null {
+function kalaWindow(
+  kala: Kala,
+  dayInstant: Date,
+  loc: GeoLocation,
+  findRiseSet: typeof riseSet,
+): TimeWindow | null {
   switch (kala) {
     case "sunrise":
     case "pratahkala":
-      return sunriseWindow(dayInstant, loc);
+      return sunriseWindow(dayInstant, loc, findRiseSet);
     case "purvahna":
-      return purvahna(dayInstant, loc);
+      return purvahna(dayInstant, loc, findRiseSet);
     case "madhyahna":
-      return madhyahna(dayInstant, loc);
+      return madhyahna(dayInstant, loc, findRiseSet);
     case "aparahna":
-      return aparahna(dayInstant, loc);
+      return aparahna(dayInstant, loc, findRiseSet);
     case "pradosha":
-      return pradosha(dayInstant, loc);
+      return pradosha(dayInstant, loc, findRiseSet);
     case "nishita":
-      return nishita(dayInstant, loc);
+      return nishita(dayInstant, loc, findRiseSet);
     case "brahmaMuhurta":
-      return brahmaMuhurta(dayInstant, loc);
+      return brahmaMuhurta(dayInstant, loc, findRiseSet);
     case "daytime":
-      return daytime(dayInstant, loc);
+      return daytime(dayInstant, loc, findRiseSet);
     case "arunodaya":
-      return arunodaya(dayInstant, loc);
+      return arunodaya(dayInstant, loc, findRiseSet);
     default:
       // moonrise / sunset / sankrantiPunyaKala are instants, not kāla windows
       // resolvable here; the tithi-pervades windows are the nine above.
@@ -741,6 +764,8 @@ function resolveTithiPervades(
   loc: GeoLocation,
   monthPurnimanta: string,
   diagnostics: string[],
+  ephemeris: FestivalEphemeris,
+  onWindow?: (tithi: TimeWindow, window: TimeWindow) => void,
 ): { day: Date | null; instants: Record<string, string> } {
   const n = absoluteTithi(obs.paksha, obs.tithi);
   // Adhika-māsa policy: a "prefer-adhika" rule observes in the leap lunation of
@@ -755,6 +780,7 @@ function resolveTithiPervades(
   if (!interval) interval = findTithiIntervalInMonth(n, monthPurnimanta, year, diagnostics);
   const instants: Record<string, string> = {};
   if (!interval) return { day: null, instants };
+  interval = ephemeris.refineTithi?.(interval, n) ?? interval;
 
   instants.tithiStart = iso(interval.start);
   instants.tithiEnd = iso(interval.end);
@@ -765,16 +791,17 @@ function resolveTithiPervades(
   // belong to one lunation, so a single ±synodic scan around the tithi covers
   // every day's window — no need to rescan (16 SearchMoonPhase calls) per day.
   const bhadraSet =
-    obs.avoidKarana === "vishti" ? bhadraIntervals(interval.start) : null;
+    obs.avoidKarana === "vishti" ? ephemeris.bhadraIntervals(interval.start) : null;
   const candidates: PervasionCandidate[] = [];
   for (const dayMidnight of days) {
-    const win = kalaWindow(obs.window, dayMidnight, loc);
+    const win = kalaWindow(obs.window, dayMidnight, loc, ephemeris.riseSet);
     if (!win) {
       diagnostics.push(
         `kāla window "${obs.window}" unavailable on ${localDayString(dayMidnight, loc.timeZone)} (polar?)`,
       );
       continue;
     }
+    onWindow?.(interval, win);
     // Nakshatra fact at the anchor instant of the nakshatra's OWN window when the
     // rule names one (e.g. Janmāṣṭamī checks Rohiṇī at niśīta), falling back to the
     // tithi window otherwise. Previously the nakshatra was always read at the
@@ -783,9 +810,9 @@ function resolveTithiPervades(
     let nakshatraOk: boolean | undefined;
     if (obs.nakshatra) {
       const nakWin = obs.nakshatra.window
-        ? kalaWindow(obs.nakshatra.window, dayMidnight, loc)
+        ? kalaWindow(obs.nakshatra.window, dayMidnight, loc, ephemeris.riseSet)
         : win;
-      const idx = nakshatraAt((nakWin ?? win).start);
+      const idx = ephemeris.nakshatraAt((nakWin ?? win).start);
       nakshatraOk = NAKSHATRA_NAMES[idx] === obs.nakshatra.name;
     }
     // Bhadra overlap with the window, if requested. We record BOTH the first
@@ -822,13 +849,13 @@ function resolveTithiPervades(
         const midnight = nextLocalDayStartUTC(dayMidnight, loc.timeZone);
         const deadline =
           obs.bhadraDeadline === "pradosha-end"
-            ? (pradosha(dayMidnight, loc)?.end ?? midnight)
+            ? (pradosha(dayMidnight, loc, ephemeris.riseSet)?.end ?? midnight)
             : midnight;
         bhadraClearsByMidnight = lastOverlapEndMs <= deadline.getTime();
       }
       // Udaya fact: is the festival tithi live at this day's sunrise? Used to
       // pick the Bhadra-free observance day when the tithi has left the window.
-      const sr = riseSet("rise", dayMidnight, loc);
+      const sr = ephemeris.riseSet("rise", dayMidnight, loc);
       if (sr) tithiAtSunrise = tithiLiveAt(interval, sr);
     }
     candidates.push({
@@ -881,7 +908,7 @@ function resolveTithiPervades(
   // pre-sunrise; the festival tithi runs through the day, so its start is the
   // previous tithi's end). Viddhā → observe the next civil day instead.
   if (obs.vedha && chosenDay) {
-    const vWin = kalaWindow(obs.vedha.at, chosenDay, loc);
+    const vWin = kalaWindow(obs.vedha.at, chosenDay, loc, ephemeris.riseSet);
     if (vWin) {
       instants.vedhaWindowStart = iso(vWin.start);
       instants.vedhaWindowEnd = iso(vWin.end);
@@ -899,7 +926,7 @@ function resolveTithiPervades(
   }
 
   if (chosenDay) {
-    const win = kalaWindow(obs.window, chosenDay, loc);
+    const win = kalaWindow(obs.window, chosenDay, loc, ephemeris.riseSet);
     if (win) {
       instants.windowStart = iso(win.start);
       instants.windowEnd = iso(win.end);
@@ -926,18 +953,19 @@ function resolveSolarIngress(
   year: number,
   loc: GeoLocation,
   diagnostics: string[],
+  ephemeris: FestivalEphemeris,
 ): { day: Date | null; instants: Record<string, string> } {
   const instants: Record<string, string> = {};
   let moment: Date;
   try {
-    moment = solarIngress(year, obs.rashi);
+    moment = ephemeris.solarIngress(year, obs.rashi);
   } catch (e) {
     diagnostics.push(`solar-ingress: ${(e as Error).message}`);
     return { day: null, instants };
   }
   instants.ingress = iso(moment);
 
-  const punya = sankrantiPunyaKala(moment, loc);
+  const punya = sankrantiPunyaKala(moment, loc, ephemeris.riseSet);
   if (punya) {
     instants.punyaKalaStart = iso(punya.start);
     instants.punyaKalaEnd = iso(punya.end);
@@ -957,7 +985,7 @@ function resolveSolarIngress(
   // does not shift; only the after-moment Makara case is shifted here.
   let day = startOfLocalDayUTC(moment, loc.timeZone);
   if (obs.rashi === 9 /* Makara */) {
-    const ss = sunset(moment, loc);
+    const ss = ephemeris.riseSet("set", moment, loc);
     if (ss && moment.getTime() > ss.getTime()) {
       day = nextLocalDayStartUTC(day, loc.timeZone);
       diagnostics.push(
@@ -975,11 +1003,13 @@ function resolveMoonrise(
   loc: GeoLocation,
   monthPurnimanta: string,
   diagnostics: string[],
+  ephemeris: FestivalEphemeris,
 ): { day: Date | null; instants: Record<string, string> } {
   const instants: Record<string, string> = {};
   const n = absoluteTithi(obs.paksha, obs.tithi);
-  const interval = findTithiIntervalInMonth(n, monthPurnimanta, year, diagnostics);
-  if (!interval) return { day: null, instants };
+  const engineInterval = findTithiIntervalInMonth(n, monthPurnimanta, year, diagnostics);
+  if (!engineInterval) return { day: null, instants };
+  const interval = ephemeris.refineTithi?.(engineInterval, n) ?? engineInterval;
   instants.tithiStart = iso(interval.start);
   instants.tithiEnd = iso(interval.end);
 
@@ -987,7 +1017,7 @@ function resolveMoonrise(
   // inside the tithi interval.
   const days = civilDaysTouched(interval, loc);
   for (const dayMidnight of days) {
-    const mr = moonrise(dayMidnight, loc);
+    const mr = ephemeris.riseSet("rise", dayMidnight, loc, Body.Moon);
     if (!mr) continue;
     if (mr.getTime() >= interval.start.getTime() && mr.getTime() < interval.end.getTime()) {
       instants.moonrise = iso(mr);
@@ -1018,7 +1048,7 @@ function resolveMoonrise(
     return t < startMs ? startMs - t : t >= endMs ? t - endMs : 0;
   };
   const withMr = days
-    .map((day) => ({ day, mr: moonrise(day, loc) }))
+    .map((day) => ({ day, mr: ephemeris.riseSet("rise", day, loc, Body.Moon) }))
     .filter((x): x is { day: Date; mr: Date } => x.mr !== null);
   const worship = obs.tithi === "purnima";
   const preferred = worship
@@ -1066,11 +1096,13 @@ function resolveSolarArghya(
   loc: GeoLocation,
   monthPurnimanta: string,
   diagnostics: string[],
+  ephemeris: FestivalEphemeris,
 ): { day: Date | null; instants: Record<string, string> } {
   const instants: Record<string, string> = {};
   const n = absoluteTithi(obs.paksha, obs.tithi);
-  const interval = findTithiIntervalInMonth(n, monthPurnimanta, year, diagnostics);
-  if (!interval) return { day: null, instants };
+  const engineInterval = findTithiIntervalInMonth(n, monthPurnimanta, year, diagnostics);
+  if (!engineInterval) return { day: null, instants };
+  const interval = ephemeris.refineTithi?.(engineInterval, n) ?? engineInterval;
   instants.tithiStart = iso(interval.start);
   instants.tithiEnd = iso(interval.end);
 
@@ -1078,7 +1110,7 @@ function resolveSolarArghya(
   // The arghya day = the day whose sunset falls inside the tithi interval.
   let chosen: Date | null = null;
   for (const dayMidnight of days) {
-    const ss = sunset(dayMidnight, loc);
+    const ss = ephemeris.riseSet("set", dayMidnight, loc);
     if (!ss) continue;
     if (ss.getTime() >= interval.start.getTime() && ss.getTime() < interval.end.getTime()) {
       chosen = dayMidnight;
@@ -1089,7 +1121,7 @@ function resolveSolarArghya(
   if (!chosen) {
     // Fall back to the first day with a sunset.
     for (const dayMidnight of days) {
-      const ss = sunset(dayMidnight, loc);
+      const ss = ephemeris.riseSet("set", dayMidnight, loc);
       if (ss) {
         chosen = dayMidnight;
         instants.sandhyaArghya = iso(ss);
@@ -1104,7 +1136,7 @@ function resolveSolarArghya(
   }
   // Uṣā arghya = the NEXT morning's sunrise.
   const nextDay = nextLocalDayStartUTC(chosen, loc.timeZone);
-  const sr = riseSet("rise", nextDay, loc);
+  const sr = ephemeris.riseSet("rise", nextDay, loc);
   if (sr) instants.ushaArghya = iso(sr);
   else diagnostics.push("solar-arghya: next-morning sunrise unavailable (polar?)");
 
@@ -1122,6 +1154,7 @@ function resolveNakshatraPervades(
   year: number,
   loc: GeoLocation,
   diagnostics: string[],
+  ephemeris: FestivalEphemeris,
 ): { day: Date | null; instants: Record<string, string> } {
   const instants: Record<string, string> = {};
   const nakIdx = (NAKSHATRA_NAMES as readonly string[]).indexOf(obs.nakshatra);
@@ -1132,8 +1165,8 @@ function resolveNakshatraPervades(
   let start: Date;
   let end: Date;
   try {
-    start = solarIngress(year, obs.solarRashi);
-    end = solarIngress(year, (obs.solarRashi + 1) % 12);
+    start = ephemeris.solarIngress(year, obs.solarRashi);
+    end = ephemeris.solarIngress(year, (obs.solarRashi + 1) % 12);
   } catch (e) {
     diagnostics.push(`nakshatra-pervades: ${(e as Error).message}`);
     return { day: null, instants };
@@ -1144,8 +1177,8 @@ function resolveNakshatraPervades(
   instants.solarMonthStart = iso(start);
   let cursor = startOfLocalDayUTC(start, loc.timeZone);
   for (let i = 0; i < 40 && cursor.getTime() < endMs; i++) {
-    const sr = riseSet("rise", cursor, loc);
-    if (sr && nakshatraAt(sr) === nakIdx && siderealSunRashi(sr) === obs.solarRashi) {
+    const sr = ephemeris.riseSet("rise", cursor, loc);
+    if (sr && ephemeris.nakshatraAt(sr) === nakIdx && ephemeris.siderealSunRashi(sr) === obs.solarRashi) {
       instants.sunrise = iso(sr);
       instants.sunriseNakshatra = obs.nakshatra;
       return { day: cursor, instants };
@@ -1178,33 +1211,51 @@ export function computeFestival(
   resolved?: Map<string, FestivalResult>,
 ): FestivalResult {
   validateLocation(loc);
+  return resolveFestival(rule, year, loc, resolved, engineEphemeris);
+}
+
+interface ReplayOptions {
+  ephemeris?: Partial<FestivalEphemeris>;
+  onTithiWindow?: (rule: FestivalRule, tithi: TimeWindow, window: TimeWindow) => void;
+}
+
+function resolveFestival(
+  rule: FestivalRule,
+  year: number,
+  loc: GeoLocation,
+  resolved: Map<string, FestivalResult> | undefined,
+  ephemeris: FestivalEphemeris,
+  onTithiWindow?: ReplayOptions["onTithiWindow"],
+): FestivalResult {
   const diagnostics: string[] = [];
   const obs = rule.observance;
+  const month = rule.month?.purnimanta ?? "";
 
   let day: Date | null = null;
   let instants: Record<string, string> = {};
 
   switch (obs.kind) {
     case "tithi-pervades": {
-      const r = resolveTithiPervades(obs, year, loc, rule.month?.purnimanta ?? "", diagnostics);
+      const observe = onTithiWindow && ((tithi: TimeWindow, window: TimeWindow) => onTithiWindow(rule, tithi, window));
+      const r = resolveTithiPervades(obs, year, loc, month, diagnostics, ephemeris, observe);
       day = r.day;
       instants = r.instants;
       break;
     }
     case "solar-ingress": {
-      const r = resolveSolarIngress(obs, year, loc, diagnostics);
+      const r = resolveSolarIngress(obs, year, loc, diagnostics, ephemeris);
       day = r.day;
       instants = r.instants;
       break;
     }
     case "moonrise": {
-      const r = resolveMoonrise(obs, year, loc, rule.month?.purnimanta ?? "", diagnostics);
+      const r = resolveMoonrise(obs, year, loc, month, diagnostics, ephemeris);
       day = r.day;
       instants = r.instants;
       break;
     }
     case "solar-arghya": {
-      const r = resolveSolarArghya(obs, year, loc, rule.month?.purnimanta ?? "", diagnostics);
+      const r = resolveSolarArghya(obs, year, loc, month, diagnostics, ephemeris);
       day = r.day;
       instants = r.instants;
       break;
@@ -1234,7 +1285,7 @@ export function computeFestival(
       break;
     }
     case "nakshatra-pervades": {
-      const r = resolveNakshatraPervades(obs, year, loc, diagnostics);
+      const r = resolveNakshatraPervades(obs, year, loc, diagnostics, ephemeris);
       day = r.day;
       instants = r.instants;
       break;
@@ -1269,7 +1320,7 @@ export function computeFestival(
     id: rule.id,
     date,
     instants,
-    monthLabel: date ? monthLabelFor(date, loc) : { purnimanta: rule.month?.purnimanta ?? "", amanta: "" },
+    monthLabel: date ? monthLabelFor(date, loc) : { purnimanta: month, amanta: "" },
     diagnostics,
   };
 }
@@ -1296,8 +1347,18 @@ export function computeFestivals(
   loc: GeoLocation,
   opts: ComputeOptions = {},
 ): { results: FestivalResult[]; diagnostics: string[] } {
+  return computeFestivalsWithEphemeris(year, loc, opts.rules ?? []);
+}
+
+/** @internal Run the calendar with alternate astronomy inputs for the audit. */
+export function computeFestivalsWithEphemeris(
+  year: number,
+  loc: GeoLocation,
+  rules: readonly FestivalRule[],
+  { ephemeris, onTithiWindow }: ReplayOptions = {},
+): { results: FestivalResult[]; diagnostics: string[] } {
   validateLocation(loc); // fail fast on bad input (not per-rule)
-  const rules = opts.rules ?? [];
+  const inputs = { ...engineEphemeris, ...ephemeris };
   const topDiagnostics: string[] = [];
   const resolved = new Map<string, FestivalResult>();
 
@@ -1314,7 +1375,7 @@ export function computeFestivals(
     // contract), so one bad rule can't take down the rest of the calendar.
     let res: FestivalResult;
     try {
-      res = computeFestival(rule, year, loc, resolved);
+      res = resolveFestival(rule, year, loc, resolved, inputs, onTithiWindow);
     } catch (e) {
       res = {
         id: rule.id,

@@ -15,11 +15,13 @@
  *     (no rules.ts, no Drik Panchang conformance) — that is Task 5b.
  */
 
+import { Body } from "astronomy-engine";
 import { describe, it, expect } from "vitest";
 import {
   selectDayByPervasion,
   computeFestival,
   computeFestivals,
+  computeFestivalsWithEphemeris,
   type PervasionCandidate,
 } from "../src/festivals.js";
 import type { FestivalRule, GeoLocation } from "../src/types.js";
@@ -475,6 +477,64 @@ describe("computeFestival — wiring smoke tests (real ephemeris, NOT fixtures)"
     const expected = new Date(`${baseR.date}T00:00:00Z`);
     expected.setUTCDate(expected.getUTCDate() + 1);
     expect(derivedR.date).toBe(expected.toISOString().slice(0, 10));
+  });
+});
+
+describe("festival replay with alternate astronomy inputs", () => {
+  const loc = { ...NEW_DELHI, timeZone: "UTC" };
+
+  it("uses the supplied sunset in the kāla window and propagates the resulting date to an anchor-dependent rule", () => {
+    const base: FestivalRule = {
+      id: "pradosh",
+      displayName: "Pradosh",
+      category: "lunar-tithi",
+      month: { purnimanta: "Phalguna" },
+      observance: {
+        kind: "tithi-pervades", paksha: "shukla", tithi: "purnima", window: "pradosha", precedence: "udaya",
+      },
+    };
+    const derived: FestivalRule = {
+      id: "following-day",
+      displayName: "Following Day",
+      category: "derived",
+      observance: { kind: "derived", from: base.id, offsetDays: 1 },
+    };
+    const replayDates = (sunset: string) => {
+      const { results } = computeFestivalsWithEphemeris(2026, loc, [derived, base], {
+        ephemeris: {
+          refineTithi: () => ({ start: new Date("2026-03-04T17:05:00Z"), end: new Date("2026-03-05T18:02:00Z") }),
+          riseSet: (direction, instant) => {
+            const date = instant.toISOString().slice(0, 10);
+            const time = direction === "rise" ? "06:00" : sunset;
+            return new Date(`${date}T${time}:00Z`);
+          },
+        },
+      });
+      return results.map(({ id, date }) => [id, date]);
+    };
+    expect(replayDates("17:00")).toEqual([[base.id, "2026-03-05"], [derived.id, "2026-03-06"]]);
+    expect(replayDates("17:10")).toEqual([[base.id, "2026-03-04"], [derived.id, "2026-03-05"]]);
+  });
+
+  it("applies the two rite-specific moonrise fallbacks with the supplied tithi and moonrises", () => {
+    const fast: FestivalRule = {
+      id: "fast", displayName: "Fast", category: "moonrise", month: { purnimanta: "Phalguna" },
+      observance: { kind: "moonrise", paksha: "krishna", tithi: 4 },
+    };
+    const worship: FestivalRule = {
+      id: "worship", displayName: "Worship", category: "moonrise", month: { purnimanta: "Phalguna" },
+      observance: { kind: "moonrise", paksha: "shukla", tithi: "purnima" },
+    };
+    const { results } = computeFestivalsWithEphemeris(2026, loc, [fast, worship], {
+      ephemeris: {
+        refineTithi: () => ({ start: new Date("2026-03-04T19:30:00Z"), end: new Date("2026-03-05T18:30:00Z") }),
+        riseSet: (direction, date, _loc, body) => direction === "rise" && body === Body.Moon
+          ? new Date(`${date.toISOString().slice(0, 10)}T19:00:00Z`)
+          : null,
+      },
+    });
+    expect(results.map(({ id, date }) => [id, date])).toEqual([[worship.id, "2026-03-04"], [fast.id, "2026-03-05"]]);
+    for (const result of results) expect(result.diagnostics.join(" ")).toContain("tithi live at no moonrise");
   });
 });
 
