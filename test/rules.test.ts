@@ -155,11 +155,22 @@ describe("rules 2026 — Ekadashi count", () => {
     //   (before sunrise), so it pervades NO sunrise. It no longer drops — the
     //   nearest-window fallback observes it on the day holding the largest portion
     //   of the tithi = July 10, matching Drik / published Yogini Ekadashi 2026.
-    // Expected dated count = 26 (all rules resolve; no silent drop).
+    // After the year-boundary fix: 24 of the 26 rules carry a 2026 date. The two
+    // Pauṣa Ekādaśīs resolve OUTSIDE the calendar year (2026 has a leap month,
+    // Adhika Jyeṣṭha, pushing Pauṣa late: śukla ≈ 2025-12-30, kṛṣṇa ≈ 2027-01-03
+    // at New Delhi), so they are correctly undated with a year-boundary diagnostic
+    // — not a silent drop. See docs/plans/2026-12-10-festival-year-boundary-fix.md.
     expect(
       dated.length,
-      `Expected all 26 Ekadashi results dated; got ${dated.length} dated, ${undated.length} undated`,
-    ).toBe(26);
+      `Expected 24 Ekadashi results dated; got ${dated.length} dated, ${undated.length} undated`,
+    ).toBe(24);
+    expect(undated.map((r) => r.id).sort()).toEqual([
+      "ekadashi-pausha-krishna",
+      "ekadashi-pausha-shukla",
+    ]);
+    for (const r of undated) {
+      expect(r.diagnostics.join(" "), `${r.id} must explain the miss`).toMatch(/within 2026/);
+    }
   });
 });
 

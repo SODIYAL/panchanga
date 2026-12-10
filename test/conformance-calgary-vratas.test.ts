@@ -144,10 +144,18 @@ const KNOWN_DIFFS: Record<string, string> = {
   // end. Previously pinned here as a ±1 diff.)
 };
 
-// Previously two Masik Śivarātri had no Calgary date (the Kṛṣṇa Caturdaśī ends
-// ~1h before Calgary's niśīta on every candidate day). The `nearest-window`
-// fallback now places them on the Caturdaśī day, so NO vrata is undated.
-const CALGARY_NISHITA_GAP: string[] = [];
+// In 2026 the Pauṣa tithis fall on 2025-12-30/31 and 2027-01-02..07 — no Pauṣa
+// Ekādaśī, Pradoṣa, Śivarātri or Amāvāsyā occurs inside the calendar year (Drik
+// lists no Pauṣa Amāvāsyā in 2026). These are correctly undated, each with a
+// year-boundary diagnostic — not a silent drop.
+const CALGARY_2026_NO_PAUSHA: string[] = [
+  "amavasya-pausha",
+  "ekadashi-pausha-krishna",
+  "ekadashi-pausha-shukla",
+  "masik-shivaratri-pausha",
+  "pradosh-pausha-krishna",
+  "pradosh-pausha-shukla",
+];
 
 const rules = allRules(YEAR);
 const engine = new Map(computeFestivals(YEAR, CALGARY, { rules }).results.map((r) => [r.id, r.date]));
@@ -178,7 +186,12 @@ describe("Calgary vrata conformance — 2026 vs Drik Panchang (geoname-id 591349
         ),
       );
     const undated = allVratIds.filter((id) => !engine.get(id)).sort();
-    expect(undated).toEqual([...CALGARY_NISHITA_GAP].sort());
+    expect(undated).toEqual([...CALGARY_2026_NO_PAUSHA].sort());
+    // Every undated entry must carry a year-boundary diagnostic (never silent).
+    const byId = new Map(computeFestivals(YEAR, CALGARY, { rules }).results.map((r) => [r.id, r]));
+    for (const id of undated) {
+      expect(byId.get(id)!.diagnostics.join(" "), `${id} must explain the miss`).toMatch(/within 2026/);
+    }
   });
 
   it("keeps every dated vrata within ±1 day of New Delhi (Saṅkaṣṭī may shift either way)", () => {

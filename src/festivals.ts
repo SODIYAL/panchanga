@@ -577,14 +577,19 @@ function tithiIntervalInLunationUncached(
 }
 
 /**
- * Find the UTC `{start,end}` interval of absolute tithi `n` (1..30) in the lunar
- * month carrying pūrṇimānta label `monthPurnimanta` within `year`, or null.
+ * Every occurrence of absolute tithi `n` (1..30) carrying pūrṇimānta label
+ * `monthPurnimanta` among the lunations that touch `year`, in preference order:
+ * nija (non-leap) lunations before adhika ones, earliest first. The caller
+ * resolves each to a civil day and keeps the first that falls inside `year`
+ * (see resolveFirstInYear) — the bracketing lunations scanned here can lie in the
+ * neighbouring year, so no single "earliest match" is safe to return.
  *
  * A given absolute tithi recurs once per lunation. We walk the year's lunations
  * (anchored on `newMoons(year)` plus the bracketing neighbours so Dec/Jan-edge
- * tithis resolve), find tithi `n` in each, and keep the occurrence whose
- * pūrṇimānta month label matches the rule's. More than one match can occur only
- * across an adhika month — we return the earliest and record the rest.
+ * tithis resolve), find tithi `n` in each, and keep every occurrence whose
+ * pūrṇimānta month label matches the rule's. When the rule names an adhika month
+ * ("Adhika Jyeshtha") only adhika lunations are returned; an empty list means
+ * that year has no such leap month.
  *
  * Kṣaya year: the merged lunation's śukla pakṣa is labelled with the first
  * month and its kṛṣṇa pakṣa with the second, so the first month's kṛṣṇa half
@@ -592,12 +597,18 @@ function tithiIntervalInLunationUncached(
  * festivals are rolled into the same tithi of the kṣaya lunation ("absorbed"
  * matches); a lunation's own label is always preferred over an absorbed one.
  */
-function findTithiIntervalInMonth(
+interface TithiCandidate {
+  interval: { start: Date; end: Date };
+  adhika: boolean;
+  absorbed: boolean;
+}
+
+function findTithiIntervalCandidates(
   n: number,
   monthPurnimanta: string,
   year: number,
   diagnostics: string[],
-): { start: Date; end: Date } | null {
+): TithiCandidate[] {
   const nms = newMoons(year);
   const starts: Date[] = [];
   if (nms.length > 0) starts.push(new Date(nms[0].getTime() - SYNODIC_MS));
@@ -647,20 +658,6 @@ function findTithiIntervalInMonth(
     }
   }
 
-  // A kṣaya roll-in is a non-adhika match, so it competes under the same
-  // nija-then-earliest selection below; say so when it is the one chosen.
-  const pick = (m: (typeof matches)[number]): { start: Date; end: Date } => {
-    if (m.absorbed) {
-      const mid = new Date((m.interval.start.getTime() + m.interval.end.getTime()) / 2);
-      const [first, second] = lunarMonth(mid).kshayaMonths!;
-      diagnostics.push(
-        `kṣaya-māsa: "${monthPurnimanta}" pakṣa has no lunation of its own; observed on tithi ${n} ` +
-          `of the merged ${LUNAR_MONTH_NAMES[first]}–${LUNAR_MONTH_NAMES[second]} kṣaya lunation`,
-      );
-    }
-    return m.interval;
-  };
-
   if (matches.length === 0) {
     if (requestsAdhika) {
       diagnostics.push(
@@ -672,62 +669,35 @@ function findTithiIntervalInMonth(
         `no tithi ${n} found in pūrṇimānta month "${monthPurnimanta}" during ${year}`,
       );
     }
-    return null;
+    return [];
   }
-  if (matches.length > 1) {
-    // In a leap year the same normalized month name appears in both the Adhika and
-    // the Nija (regular) lunation.
-    if (requestsAdhika) {
-      // Rule explicitly targets the Adhika lunation (e.g. "Adhika Jyeshtha").
-      const adhika = matches.find((m) => m.adhika);
-      if (adhika) {
-        diagnostics.push(
-          `${matches.length} occurrences of tithi ${n} in "${monthPurnimanta}" ${year} ` +
-            `(adhika month present); rule requests Adhika — selecting the adhika lunation`,
-        );
-        return pick(adhika);
-      }
-      // No adhika lunation found among matches despite requestsAdhika — should not
-      // happen if normalizeLabel correctly stripped the prefix, but guard anyway.
-      diagnostics.push(
-        `rule "${monthPurnimanta}" requests an adhika lunation but none was found ` +
-          `among ${matches.length} matches in ${year}; returning null`,
-      );
-      return null;
-    } else {
-      // Festivals canonically fall in the Nija month; prefer the non-adhika occurrence.
-      const nija = matches.find((m) => !m.adhika);
-      if (nija) {
-        diagnostics.push(
-          `${matches.length} occurrences of tithi ${n} in "${monthPurnimanta}" ${year} ` +
-            `(adhika month present); preferring the Nija (non-adhika) lunation`,
-        );
-        return pick(nija);
-      }
-      // All matches are adhika (unusual) — fall back to earliest.
-      diagnostics.push(
-        `${matches.length} occurrences of tithi ${n} in "${monthPurnimanta}" ${year} ` +
-          `(all adhika?); using the earliest`,
-      );
-    }
-  }
-
-  if (requestsAdhika && matches.length === 1) {
-    // Single match for an adhika-requested rule — verify it is actually the adhika lunation.
-    if (!matches[0].adhika) {
-      diagnostics.push(
-        `rule "${monthPurnimanta}" requests an adhika lunation but only a non-adhika ` +
-          `match was found in ${year}; no Adhika ${normalizeLabel(monthPurnimanta)} ` +
-          `lunation exists this year`,
-      );
-      return null;
-    }
-    // Single adhika match — return it directly.
-    return pick(matches[0]);
-  }
-
   matches.sort((a, b) => a.interval.start.getTime() - b.interval.start.getTime());
-  return pick(matches[0]);
+
+  if (requestsAdhika) {
+    // Rule explicitly targets the Adhika lunation (e.g. "Adhika Jyeshtha"); an
+    // empty result means this year has no such leap month.
+    const adhika = matches.filter((m) => m.adhika);
+    if (adhika.length === 0) {
+      diagnostics.push(
+        `rule "${monthPurnimanta}" requests an adhika lunation but none exists in ${year}`,
+      );
+    }
+    return adhika;
+  }
+
+  if (matches.length > 1) {
+    const leap = matches.some((m) => m.adhika);
+    diagnostics.push(
+      `${matches.length} occurrences of tithi ${n} labelled "${monthPurnimanta}" in the lunations ` +
+        `touching ${year}` +
+        (leap ? " (adhika month present; nija lunation preferred)" : "") +
+        `; keeping the first that resolves to a civil day within ${year}`,
+    );
+  }
+  // Nija (non-leap) lunations before adhika; the caller keeps the first whose
+  // resolved civil day falls inside `year`. Kṣaya "absorbed" matches compete as
+  // ordinary nija matches; resolveFirstInYear records the kṣaya note when one wins.
+  return [...matches.filter((m) => !m.adhika), ...matches.filter((m) => m.adhika)];
 }
 
 /** Normalise a month label for comparison (lower, strip Adhika/Nija/Shuddha). */
@@ -757,6 +727,56 @@ function civilDaysTouched(
   return days;
 }
 
+type Resolved = { day: Date | null; instants: Record<string, string> };
+
+/**
+ * Resolve candidates in order; return the first whose civil date lies in `year`.
+ * Lunar months do not align with calendar years: a Mārgaśīrṣa/Pauṣa tithi can
+ * occur in late December of both Y−1 and Y, and the right occurrence is the one
+ * that RESOLVES (after any sunrise/vedha/arghya shift) to a day inside Y — not
+ * the earliest tithi. Diagnostics produced while resolving a rejected candidate
+ * are discarded (they describe a day we are not using); the rejection itself,
+ * and any kṣaya note for the chosen candidate, are recorded.
+ */
+function resolveFirstInYear(
+  cands: TithiCandidate[],
+  n: number,
+  monthPurnimanta: string,
+  year: number,
+  loc: GeoLocation,
+  diagnostics: string[],
+  resolveOne: (cand: TithiCandidate, diags: string[]) => Resolved,
+): { result: Resolved; chosen: TithiCandidate | null } {
+  for (const c of cands) {
+    const scratch: string[] = [];
+    const r = resolveOne(c, scratch);
+    const date = r.day ? localDayString(r.day, loc.timeZone) : "";
+    if (date.startsWith(`${year}-`)) {
+      if (c.absorbed) {
+        const mid = new Date((c.interval.start.getTime() + c.interval.end.getTime()) / 2);
+        const [first, second] = lunarMonth(mid).kshayaMonths!;
+        diagnostics.push(
+          `kṣaya-māsa: "${monthPurnimanta}" pakṣa has no lunation of its own; observed on tithi ${n} ` +
+            `of the merged ${LUNAR_MONTH_NAMES[first]}–${LUNAR_MONTH_NAMES[second]} kṣaya lunation`,
+        );
+      }
+      diagnostics.push(...scratch);
+      return { result: r, chosen: c };
+    }
+    diagnostics.push(
+      `tithi ${n} occurrence ${iso(c.interval.start)}–${iso(c.interval.end)} ` +
+        (date ? `resolves to ${date}, outside ${year}` : "produced no civil day") +
+        `; skipped`,
+    );
+  }
+  if (cands.length > 0) {
+    diagnostics.push(
+      `no occurrence of tithi ${n} in "${monthPurnimanta}" resolves to a civil day within ${year}`,
+    );
+  }
+  return { result: { day: null, instants: {} }, chosen: null };
+}
+
 /** Resolve a `tithi-pervades` observance to a FestivalResult-ready payload. */
 function resolveTithiPervades(
   obs: Extract<Observance, { kind: "tithi-pervades" }>,
@@ -766,21 +786,54 @@ function resolveTithiPervades(
   diagnostics: string[],
   ephemeris: FestivalEphemeris,
   onWindow?: (tithi: TimeWindow, window: TimeWindow) => void,
-): { day: Date | null; instants: Record<string, string> } {
+): Resolved {
   const n = absoluteTithi(obs.paksha, obs.tithi);
   // Adhika-māsa policy: a "prefer-adhika" rule observes in the leap lunation of
   // the named month when one exists this year (e.g. Ganga Dussehra → Adhika
-  // Jyeṣṭha). Probe the "Adhika <month>" label first with a throwaway diagnostic
-  // sink; if absent (an ordinary year), fall through to the nija lunation.
-  let interval: { start: Date; end: Date } | null = null;
+  // Jyeṣṭha). Put the adhika candidates first so resolveFirstInYear prefers them;
+  // the probe's own diagnostics are discarded (a throwaway sink).
+  let cands: TithiCandidate[] = [];
   if (obs.adhika === "prefer-adhika" && !/adhika/i.test(monthPurnimanta)) {
-    interval = findTithiIntervalInMonth(n, `Adhika ${monthPurnimanta}`, year, []);
-    if (interval) diagnostics.push(`adhika(prefer-adhika): observing in the Adhika ${monthPurnimanta} lunation`);
+    cands = findTithiIntervalCandidates(n, `Adhika ${monthPurnimanta}`, year, []);
   }
-  if (!interval) interval = findTithiIntervalInMonth(n, monthPurnimanta, year, diagnostics);
+  cands = [...cands, ...findTithiIntervalCandidates(n, monthPurnimanta, year, diagnostics)];
+
+  // Buffer the per-day onWindow samples for each candidate and flush only the
+  // chosen one's — a rejected (out-of-year) candidate's windows must not reach
+  // the audit's margin metric.
+  const windows = new Map<TithiCandidate, [TimeWindow, TimeWindow][]>();
+  const { result, chosen } = resolveFirstInYear(
+    cands, n, monthPurnimanta, year, loc, diagnostics,
+    (cand, diags) => {
+      const buffer: [TimeWindow, TimeWindow][] = [];
+      if (onWindow) windows.set(cand, buffer);
+      return resolveTithiPervadesForInterval(
+        obs, cand.interval, loc, diags, ephemeris,
+        onWindow ? (tithi, window) => buffer.push([tithi, window]) : undefined,
+      );
+    },
+  );
+  if (chosen) {
+    if (onWindow) for (const [tithi, window] of windows.get(chosen) ?? []) onWindow(tithi, window);
+    if (chosen.adhika && obs.adhika === "prefer-adhika") {
+      diagnostics.push(`adhika(prefer-adhika): observing in the Adhika ${monthPurnimanta} lunation`);
+    }
+  }
+  return result;
+}
+
+/** Resolve a `tithi-pervades` observance within an already-selected tithi interval. */
+function resolveTithiPervadesForInterval(
+  obs: Extract<Observance, { kind: "tithi-pervades" }>,
+  rawInterval: { start: Date; end: Date },
+  loc: GeoLocation,
+  diagnostics: string[],
+  ephemeris: FestivalEphemeris,
+  onWindow?: (tithi: TimeWindow, window: TimeWindow) => void,
+): Resolved {
+  const n = absoluteTithi(obs.paksha, obs.tithi);
+  const interval = ephemeris.refineTithi?.(rawInterval, n) ?? rawInterval;
   const instants: Record<string, string> = {};
-  if (!interval) return { day: null, instants };
-  interval = ephemeris.refineTithi?.(interval, n) ?? interval;
 
   instants.tithiStart = iso(interval.start);
   instants.tithiEnd = iso(interval.end);
@@ -1004,12 +1057,26 @@ function resolveMoonrise(
   monthPurnimanta: string,
   diagnostics: string[],
   ephemeris: FestivalEphemeris,
-): { day: Date | null; instants: Record<string, string> } {
-  const instants: Record<string, string> = {};
+): Resolved {
   const n = absoluteTithi(obs.paksha, obs.tithi);
-  const engineInterval = findTithiIntervalInMonth(n, monthPurnimanta, year, diagnostics);
-  if (!engineInterval) return { day: null, instants };
-  const interval = ephemeris.refineTithi?.(engineInterval, n) ?? engineInterval;
+  const cands = findTithiIntervalCandidates(n, monthPurnimanta, year, diagnostics);
+  return resolveFirstInYear(
+    cands, n, monthPurnimanta, year, loc, diagnostics,
+    (cand, diags) => resolveMoonriseForInterval(obs, cand.interval, loc, diags, ephemeris),
+  ).result;
+}
+
+/** Resolve a `moonrise` observance within an already-selected tithi interval. */
+function resolveMoonriseForInterval(
+  obs: Extract<Observance, { kind: "moonrise" }>,
+  rawInterval: { start: Date; end: Date },
+  loc: GeoLocation,
+  diagnostics: string[],
+  ephemeris: FestivalEphemeris,
+): Resolved {
+  const n = absoluteTithi(obs.paksha, obs.tithi);
+  const interval = ephemeris.refineTithi?.(rawInterval, n) ?? rawInterval;
+  const instants: Record<string, string> = {};
   instants.tithiStart = iso(interval.start);
   instants.tithiEnd = iso(interval.end);
 
@@ -1097,12 +1164,26 @@ function resolveSolarArghya(
   monthPurnimanta: string,
   diagnostics: string[],
   ephemeris: FestivalEphemeris,
-): { day: Date | null; instants: Record<string, string> } {
-  const instants: Record<string, string> = {};
+): Resolved {
   const n = absoluteTithi(obs.paksha, obs.tithi);
-  const engineInterval = findTithiIntervalInMonth(n, monthPurnimanta, year, diagnostics);
-  if (!engineInterval) return { day: null, instants };
-  const interval = ephemeris.refineTithi?.(engineInterval, n) ?? engineInterval;
+  const cands = findTithiIntervalCandidates(n, monthPurnimanta, year, diagnostics);
+  return resolveFirstInYear(
+    cands, n, monthPurnimanta, year, loc, diagnostics,
+    (cand, diags) => resolveSolarArghyaForInterval(obs, cand.interval, loc, diags, ephemeris),
+  ).result;
+}
+
+/** Resolve a `solar-arghya` observance within an already-selected tithi interval. */
+function resolveSolarArghyaForInterval(
+  obs: Extract<Observance, { kind: "solar-arghya" }>,
+  rawInterval: { start: Date; end: Date },
+  loc: GeoLocation,
+  diagnostics: string[],
+  ephemeris: FestivalEphemeris,
+): Resolved {
+  const n = absoluteTithi(obs.paksha, obs.tithi);
+  const interval = ephemeris.refineTithi?.(rawInterval, n) ?? rawInterval;
+  const instants: Record<string, string> = {};
   instants.tithiStart = iso(interval.start);
   instants.tithiEnd = iso(interval.end);
 

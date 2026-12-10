@@ -12,16 +12,25 @@ git and their behaviour is pinned by regression tests.
 - **Authority of record:** **Drik Panchang** — every changed date is validated
   against Drik.
 
-**Validation baseline:** reproduces Drik Panchang exactly for 2026 at New Delhi
-and Calgary (139 conformance assertions) and drops **zero** festivals across
-2024–2030 at New Delhi, Calgary, New York and Sydney, and in every kṣaya-māsa
-year 1900–2200 (1963, 1964, 1983, 2123, 2124) at New Delhi.
+**Validation baseline:** reproduces Drik Panchang for 2026 at New Delhi and
+Calgary with the pinned exceptions listed in the conformance tests (Mahā Navamī
+2026 +1; Pūrṇimā Vrat moonrise-day vs snāna-day; Mithuna Saṅkrānti ±1 at
+Calgary). Every result that carries a date lies inside the queried year; a rule
+whose tithi has no occurrence in the year (Pauṣa in 2026) is undated with a
+diagnostic.
 
 ---
 
 ## Open items
 
-None.
+1. **Mahā Navamī 2026 (New Delhi)** — engine Oct 20, Drik Oct 19. Drik's
+   Durgā-Pūjā Sandhi convention; not expressible in the tithi-pervasion grammar.
+   Pinned in `test/conformance.test.ts`.
+2. **Doubled Pauṣa month** — see
+   `docs/plans/2026-12-10-festival-year-boundary-fix.md` §9. When a calendar year
+   contains two Pauṣa pakṣas (2025: Jan 10 and Dec 30 Putradā Ekādaśī; 2028
+   similar) only the January one is reported, because rule ids are one-per-month.
+   Needs a grammar extension.
 
 ---
 

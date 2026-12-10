@@ -72,18 +72,24 @@ describe("adhika-māsa observances land in the year's actual leap month", () => 
     expect(adhikaMonthLabel(2027)).toBeNull(); // no leap month
   });
 
-  it("2029 (Adhika Chaitra): Padminī + Paramā Ekādaśī resolve — 26 Ekādaśīs, not 24", () => {
+  it("2029 (Adhika Chaitra): Padminī + Paramā Ekādaśī resolve — 25 dated Ekādaśīs", () => {
     // Previously the leap Ekādaśīs were hardcoded to "Adhika Jyeshtha" and so
     // vanished in every year whose leap month was not Jyeṣṭha.
     const ids = ekadashiRules(2029).map((r) => r.id);
     expect(ids).toContain("ekadashi-adhika-chaitra-shukla"); // Padminī
     expect(ids).toContain("ekadashi-adhika-chaitra-krishna"); // Paramā
+    // Both adhika-Chaitra Ekādaśīs resolve (the real point of this test).
+    expect(dateOf(2029, DELHI, "ekadashi-adhika-chaitra-shukla")).toBe("2029-03-26");
+    expect(dateOf(2029, DELHI, "ekadashi-adhika-chaitra-krishna")).toBe("2029-04-09");
+    // 25, not 26: the year-boundary fix leaves ekadashi-pausha-shukla undated
+    // (Pauṣa śukla Ekādaśī falls 2028-12-27, outside 2029); ekadashi-pausha-
+    // krishna still lands in-year. All other Ekādaśīs carry distinct dates.
     const dated = new Set(
       computeFestivals(2029, DELHI, { rules: allRules(2029) }).results
         .filter((r) => r.id.startsWith("ekadashi-") && r.date)
         .map((r) => r.date),
     );
-    expect(dated.size).toBe(26);
+    expect(dated.size).toBe(25);
   });
 
   it("non-leap years emit no adhika entries at all", () => {
@@ -200,10 +206,58 @@ describe("kṣaya-māsa (lost month) redistribution (Dharmasindhu half rule)", (
     expect(dateOf(1963, DELHI, "kalabhairav-jayanti")).toBe("1963-12-07");
   });
   for (const year of [1963, 1964, 1983, 2123, 2124]) {
-    it(`${year}: every festival rule resolves to a date at New Delhi`, () => {
+    it(`${year}: no festival is silently dropped at New Delhi`, () => {
+      // The year-boundary fix allows a Pauṣa/Mārgaśīrṣa tithi that has no
+      // occurrence inside the calendar year to be undated — but only ever those
+      // months, and only with a year-boundary diagnostic. The specific kṣaya
+      // roll-in dates (above) prove the "absorbed" logic still fires; this guards
+      // that nothing ELSE goes missing and that no drop is silent.
       const undated = computeFestivals(year, DELHI, { rules: allRules(year) })
-        .results.filter((r) => !r.date).map((r) => r.id);
-      expect(undated).toEqual([]);
+        .results.filter((r) => !r.date);
+      for (const r of undated) {
+        const why = r.diagnostics.join(" ");
+        expect(why, `${r.id} undated in ${year} must name a Pauṣa/Mārgaśīrṣa miss`).toMatch(
+          /"(Pausha|Margashirsha)"/,
+        );
+        expect(why, `${r.id} undated in ${year} must give a year-boundary reason`).toMatch(
+          /within \d{4}/,
+        );
+      }
     });
   }
+});
+
+describe("year-boundary: Mārgaśīrṣa/Pauṣa rules resolve inside the queried year", () => {
+  // Before the fix the bracketing lunation from the previous December won the
+  // "earliest match" tie and these returned the PREVIOUS year's date.
+  it("Gita Jayanti lands in the queried year", () => {
+    expect(dateOf(2024, DELHI, "gita-jayanti")).toBe("2024-12-11");
+    expect(dateOf(2027, DELHI, "gita-jayanti")).toBe("2027-12-09");
+    expect(dateOf(2030, DELHI, "gita-jayanti")).toBe("2030-12-05");
+    expect(dateOf(2024, DELHI, "ekadashi-margashirsha-shukla")).toBe("2024-12-11");
+  });
+  it("Saphala Ekādaśī 2030 is Dec 21, not the previous year's", () => {
+    expect(dateOf(2030, DELHI, "ekadashi-pausha-krishna")).toBe("2030-12-21");
+  });
+  it("every dated result lies inside the queried year (2024–2030, New Delhi)", () => {
+    for (let y = 2024; y <= 2030; y++) {
+      const { results } = computeFestivals(y, DELHI, { rules: allRules(y) });
+      const stray = results
+        .filter((r) => r.date && !r.date.startsWith(`${y}-`))
+        .map((r) => `${r.id}=${r.date}`);
+      expect(stray, `year ${y}`).toEqual([]);
+    }
+  });
+  it("a Pauṣa rule with no occurrence in the year is undated WITH a diagnostic (never silent)", () => {
+    const { results } = computeFestivals(2026, DELHI, { rules: allRules(2026) });
+    const r = results.find((x) => x.id === "amavasya-pausha")!;
+    expect(r.date).toBe("");
+    expect(r.diagnostics.join(" ")).toMatch(/within 2026/);
+  });
+  it("fix is behaviour-preserving for already-correct dates (spot checks)", () => {
+    // Values from the existing 2026 fixtures/tests; must be unchanged.
+    expect(dateOf(2026, DELHI, "maha-shivratri")).toBe("2026-02-15");
+    expect(dateOf(2026, DELHI, "diwali-lakshmi-puja")).toBe("2026-11-08");
+    expect(dateOf(2025, DELHI, "ekadashi-margashirsha-shukla")).toBe("2025-12-01");
+  });
 });

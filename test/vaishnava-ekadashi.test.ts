@@ -97,7 +97,16 @@ describe("structural invariants, 2024–2030 × New Delhi & Calgary", () => {
 
         for (const [id, v] of vaishnava) {
           const s = smarta.get(id)!;
-          expect(s.date, `${id}: smarta date missing`).toBeTruthy();
+          // A Pauṣa Ekādaśī can fall entirely outside the calendar year (2026 &
+          // 2029 are leap years that push Pauṣa into the neighbouring December/
+          // January). Both sampradāyas then have no in-year date, each with a
+          // year-boundary diagnostic — correct, not a missing date. Skip it.
+          if (!s.date) {
+            expect(id, `unexpected undated Ekādaśī`).toMatch(/pausha/);
+            expect(v.date, `${id}: vaishnava dated but smarta not`).toBe("");
+            expect(s.diagnostics.join(" "), `${id} must explain the miss`).toMatch(/within \d{4}/);
+            continue;
+          }
           expect(v.date, `${id}: vaishnava date missing`).toBeTruthy();
           const d = dayDiff(s.date, v.date);
           expect([0, 1], `${id}: vaishnava ${v.date} vs smarta ${s.date}`).toContain(d);

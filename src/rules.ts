@@ -346,11 +346,12 @@ export const CORE_RULES: FestivalRule[] = [
       paksha: "shukla",
       tithi: 8,
       window: "sunrise",
-      // UDAYA, matching maha-navami (was max-window-fraction until
-      // the 2028 Drik check). The two policies agree 2024–2027 and diverge in 2028, where Drik
-      // lists BOTH Durgā Aṣṭamī and Mahā Navamī on Sep 26 (a Navamī
-      // tithi-kṣaya/Sandhi year): the udaya reading. Unifying the precedence
-      // makes the adjacent Aṣṭamī/Navamī pair consistent by construction.
+      // UDAYA, matching maha-navami (was max-window-fraction until the 2028
+      // check). The two policies agree 2024–2027 and diverge in 2028, where
+      // udaya gives Aṣṭamī Sep 26 and Navamī Sep 27 (pinned in
+      // multiyear-regression.test.ts; max-window-fraction gave Sep 25). Drik's
+      // own 2028 listing has not been re-verified. Unifying the precedence makes
+      // the adjacent Aṣṭamī/Navamī pair consistent by construction.
       precedence: "udaya",
     },
   },
@@ -358,10 +359,8 @@ export const CORE_RULES: FestivalRule[] = [
   // ─────────────────────────────────────────────────────────────────────────
   // 16. Maha Navami — Ashwina Shukla 9, sunrise
   //     Spec: Navami-vyāpti → PRECEDENCE: udaya (present-at-sunrise), the same
-  //     sunrise-anchored udaya rule used by Hanuman Jayanti. NOTE: Durga Ashtami
-  //     (the adjacent sunrise festival) intentionally stays on
-  //     max-window-fraction — it resolves correctly that way for 2026; do NOT
-  //     switch it to udaya.
+  //     sunrise-anchored udaya rule used by Hanuman Jayanti. Durga Ashtami (the
+  //     adjacent sunrise festival) uses the same udaya precedence (see its comment).
   //     KNOWN EXPECTED-DIFF (2026): Drik publishes Maha Navami on Oct 19, the
   //     SAME civil day as Maha Ashtami, with Sandhi Pūjā 10:27–11:15 IST. In
   //     2026 Navami runs Oct 19 10:52 → Oct 20 12:51 IST, so it prevails at the
@@ -628,16 +627,18 @@ const ADHIKA_EKADASHI_NAMES = {
  *   the convention, not the observance's identity; `displayName` gains a
  *   "Vaishnava " prefix and `rule.sampradaya` records the mode.
  *
- * Count (2026): 24 Ekadashis total.
- *   12 regular months × 2 pakshas = 24.
- *   The Adhika Jyeshtha in 2026 contributes Padmini (Shukla-11) + Parama
- *   (Krishna-11), which ARE included in the 24.
+ * Count: 24 rule ids in an ordinary year (12 regular months × 2 pakshas); 26 in
+ * a leap year, which adds the Padminī (adhika-śukla) + Paramā (adhika-kṛṣṇa)
+ * pair for THAT year's actual leap month (not always Jyeṣṭha). A dated result
+ * per id is not guaranteed: in 2026 (New Delhi) 24 of the 26 ids carry a date —
+ * the two Pauṣa Ekādaśīs fall outside the calendar year (see the year-boundary
+ * handling in src/festivals.ts).
  *
  * Implementation strategy: generate rules for all 12 regular months (both
- * pakshas), PLUS the Adhika Jyeshtha pair. The evaluator's nija-preference
- * logic (findTithiIntervalInMonth) will resolve the regular "Jyeshtha" rules
- * to the Nija lunation, while the adhika rules get their own month label
- * "Adhika Jyeshtha".
+ * pakshas), PLUS, in a leap year, the adhika pair via `adhikaMonthLabel(year)`.
+ * The evaluator's nija-preference logic (findTithiIntervalCandidates) resolves a
+ * regular month's rules to the Nija lunation, while the adhika rules carry their
+ * own "Adhika <month>" label.
  *
  * Precedence "udaya" → Ekadashi present at sunrise (window start) wins.
  */
@@ -675,7 +676,7 @@ export function ekadashiRules(year: number, sampradaya: Sampradaya = "smarta"): 
     // Krishna Ekadashi (tithi 11 of krishna paksha).
     // Note: in pūrṇimānta reckoning, the Krishna paksha of e.g. Chaitra
     // belongs to Chaitra month (the fortnight BEFORE Chaitra Shukla).
-    // The evaluator's absoluteTithi + findTithiIntervalInMonth handles this
+    // The evaluator's absoluteTithi + findTithiIntervalCandidates handles this
     // correctly via the pūrṇimānta label on the tithi midpoint.
     rules.push({
       id: `ekadashi-${month.toLowerCase()}-krishna`,
@@ -729,8 +730,8 @@ export function ekadashiRules(year: number, sampradaya: Sampradaya = "smarta"): 
  *
  * Count (2026): 13 Sankashti Chaturthis (Adhika Jyeshtha contributes one extra).
  *
- * Like ekadashiRules, always emits the Adhika Jyeshtha entry; the evaluator
- * handles years without an adhika month gracefully (empty date + diagnostic).
+ * Like ekadashiRules, emits an adhika entry only in a leap year, for that
+ * year's actual intercalated month (via adhikaMonthLabel).
  */
 export function sankashtiRules(year: number): FestivalRule[] {
   const rules: FestivalRule[] = [];
@@ -795,9 +796,9 @@ export const CHHATH_RULE: FestivalRule = {
 // Amāvāsyā, and the minor (non-Makar/Mesha) Sankrāntis.
 //
 // The mechanism already exists (tithi-pervades / solar-ingress); these supply
-// the rule DATA. Each generator mirrors ekadashiRules: the 12 regular months
-// plus the Adhika Jyeshtha entries (present in 2026), which the evaluator
-// resolves to empty in non-adhika years.
+// the rule DATA. Each generator mirrors ekadashiRules: the 12 regular months,
+// plus — only in a leap year — an adhika entry for that year's actual
+// intercalated month (via adhikaMonthLabel).
 // ═══════════════════════════════════════════════════════════════════════════
 
 const PAKSHAS = ["shukla", "krishna"] as const;
@@ -874,11 +875,10 @@ export function masikShivaratriRules(year: number): FestivalRule[] {
  * day panchāṅgas list as "Purnima Vrat" (distinct from the next-morning
  * snāna-dāna Pūrṇimā).
  *
- * KNOWN ISSUE (vs Drik Panchang Calgary 2026): this fires a day early in ~3/13
- * months (e.g. Jyeṣṭha Jun 28 vs DP Jun 29) when Pūrṇimā begins the prior
- * evening. A plain udaya rule overcorrects (drops months where Pūrṇimā never
- * touches a sunrise, and pushes others a day late), so the correct fix needs a
- * proper udaya-with-fallback / vedha policy — tracked, not yet implemented.
+ * At far-western longitudes the moonrise vrat day precedes Drik's snāna Pūrṇimā
+ * by one day in ~6/13 months (Calgary 2026); Drik's own "Vat Purnima Vrat"
+ * (Jun 28 vs snāna Jun 29) confirms this is the vrat date, not an error.
+ * `purnimaSnanaRules` gives the snāna-dāna day.
  */
 export function purnimaVratRules(year: number): FestivalRule[] {
   return monthlyVrataRules((month, slug, adhika) => [{
@@ -1163,9 +1163,9 @@ export interface RuleProfile {
 /**
  * Assemble the complete rule set for `year`: core (§4) + extended (§4b).
  *
- * The extended generators are year-aware so that Adhika-month entries can in
- * future be emitted conditionally; for now they always include the Adhika
- * Jyeshtha entries (the evaluator handles gracefully for non-adhika years).
+ * The extended generators are year-aware: an adhika-month entry is emitted only
+ * in a leap year, for that year's actual intercalated month (via
+ * adhikaMonthLabel) — not a fixed Adhika Jyeshtha.
  *
  * Note: `gita-jayanti` appears in both CORE_RULES and
  * `ekadashiRules` (as `ekadashi-margashirsha-shukla`). These are separate

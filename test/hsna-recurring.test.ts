@@ -110,15 +110,21 @@ describe("HSNA 2026 recurring-vrata conformance", () => {
   // drops a rule to empty. (= the rules' non-empty results; extras over the
   // HSNA list are the adhika-month entries and the ±1 neighbours of diffs.)
   it("produces exactly the expected count per category (no over/under-production)", () => {
+    // After the year-boundary fix, 2026's Pauṣa vratas resolve OUTSIDE the
+    // calendar year (2026 is a leap year — Adhika Jyeṣṭha — so Pauṣa falls
+    // 2025-12/2027-01), so at New Delhi masik-shivaratri-pausha, pradosh-pausha-
+    // krishna and amavasya-pausha are correctly undated. They each drop one date
+    // from their category (purnima-vrat-pausha and sankrānti are unaffected).
     const PRODUCED: Record<string, number> = {
       "sankranti-": 10,
-      "masik-shivaratri-": 13,
+      "masik-shivaratri-": 12, // was 13; masik-shivaratri-pausha falls outside 2026
       // 26 after the localMidnightUTC month-end fix: Phālguna Śukla pradoṣa
       // (Trayodaśī ≈ Mar 1, before Holika Mar 3) was formerly dropped to (none)
       // because its Feb-28 month-end candidate skipped Mar 1; it now resolves.
-      "pradosh-": 26,
+      // 25 after the year-boundary fix: pradosh-pausha-krishna falls outside 2026.
+      "pradosh-": 25,
       "purnima-vrat-": 13,
-      "amavasya-": 13,
+      "amavasya-": 12, // was 13; amavasya-pausha falls outside 2026
     };
     for (const c of Object.values(CATEGORIES)) {
       expect(producedDates(c.prefix).size).toBe(PRODUCED[c.prefix]);

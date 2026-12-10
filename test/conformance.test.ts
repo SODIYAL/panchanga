@@ -152,10 +152,20 @@ describe("Phase-4 conformance — 2026 New Delhi vs Drik Panchang", () => {
     console.log("══════════════════════════════════════════════════════════════════");
     console.log("");
 
-    // The only assertion: match rate is reported (always ≥0). This is a
-    // measuring instrument, not a gate. The gate will be added in Phase 4b.
+    // The summary above is a measuring instrument. Gate: the assertion below.
     expect(matchRate).toBeGreaterThanOrEqual(0);
     expect(matchRate).toBeLessThanOrEqual(1);
+  });
+
+  // Pinned, documented differences from Drik (see src/rules.ts for the reasoning).
+  const KNOWN_DIFFS: Record<string, string> = {
+    "maha-navami": "2026-10-20", // Drik 2026-10-19 (Sandhi/Navamī-on-Aṣṭamī-day convention)
+  };
+
+  it("matches Drik Panchang New Delhi 2026 on every core festival (pinned diffs listed above)", () => {
+    for (const r of rows) {
+      expect(r.computed, r.slug).toBe(KNOWN_DIFFS[r.slug] ?? r.drik);
+    }
   });
 
   // ── Per-slug detailed rows (always non-fatal, but printed on mismatch) ──
