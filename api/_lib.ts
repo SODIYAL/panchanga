@@ -65,7 +65,9 @@ const ALIASES: Record<string, string> = {
   nyc: "new-york-city-ny",
   la: "los-angeles-ca",
   sf: "san-francisco-ca",
-  dc: "washington-dc",
+  dc: "washington-dc-dc",
+  "washington-dc": "washington-dc-dc",
+  "vernon-bc-2": "vernon-bc",
 };
 
 /** US/CA cities first (already sorted by descending population), extras last. */

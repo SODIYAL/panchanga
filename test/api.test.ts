@@ -62,6 +62,21 @@ describe("api /panchanga", () => {
     expect((call("/api/panchanga", { place: "london" }).body as any).location.timeZone).toBe("Europe/London");
   });
 
+  it("resolves the DC shorthand and both Vernon slugs", () => {
+    for (const place of ["dc", "washington-dc", "washington-dc-dc"]) {
+      const res = call("/api/panchanga", { place });
+      expect(res.status, place).toBe(200);
+      expect((res.body as any).location.name).toBe("Washington, D.C.");
+    }
+    for (const place of ["vernon", "vernon-bc", "vernon-bc-2"]) {
+      const res = call("/api/panchanga", { place });
+      expect(res.status, place).toBe(200);
+      expect((res.body as any).location).toMatchObject({
+        name: "Vernon", admin: "BC", latitude: 50.26729, longitude: -119.27337,
+      });
+    }
+  });
+
   it("uses current ISO 3166-2:IN codes and keeps pre-2023 India slugs resolving", () => {
     // 2023-11-23 ISO update: TG→TS, OR→OD, CT→CG, UT→UK.
     const loc = (place: string) => (call("/api/panchanga", { place }).body as any).location;

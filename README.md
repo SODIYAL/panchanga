@@ -209,14 +209,13 @@ local-time tithi interval, and a verify-with-your-authority note. `sampradaya=va
 (on `/api/festivals` and `/api/calendar.ics?set=all`) switches the Ekādaśī convention to
 the Vaiṣṇava nirṇaya (aruṇodaya daśamī-vedha / Gauṇa shift).
 
-**Location** is a `place` slug or explicit `lat`, `lng` & `tz`. Every **US & Canada city
-of ≥10,000 people, plus every India city/town of ≥15,000 people (~7,200 places)**, is a
-slug — `calgary-ab`, `austin-tx`, `jersey-city-nj`, `jaipur-rj`, `varanasi-up`
-— generated offline from GeoNames data with [`scripts/gen-places.mjs`](scripts/gen-places.mjs)
-(timezone resolved per-coordinate, so Arizona/Indiana edge cases are correct) into
-[`api/places.generated.ts`](api/places.generated.ts). A **bare city name** resolves to its
-largest bearer (`vancouver` → Vancouver, BC), and a few non-US/CA cities (`new-delhi`,
-`mumbai`, `london`) are kept as slugs. Don't know the slug? Hit `/api/places?q=<name>`.
+**Location** is a `place` slug or explicit `lat`, `lng` & `tz`. The catalog has
+about 7,200 places from a GeoNames snapshot, using population cutoffs of 10,000
+for the US and Canada and 15,000 for India. Example slugs include `calgary-ab`,
+`austin-tx`, and `jaipur-rj`. The generator uses pinned city and time-zone
+datasets and records published slugs by GeoNames ID. A **bare city name**
+resolves to its largest bearer (`vancouver` → Vancouver, BC). Search for slugs
+with `/api/places?q=<name>`. [Generator](scripts/gen-places.mjs) · [Catalog](api/places.generated.ts)
 
 ```sh
 curl "https://<deployment>/api/festivals?year=2026&place=calgary-ab"

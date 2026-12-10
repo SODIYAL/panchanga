@@ -32,8 +32,9 @@
  *
  * USAGE
  *   npm run prepare
+ *   node scripts/rp-diff.mjs                                   # whole fixture
  *   node scripts/rp-diff.mjs --month 2026-05
- *   node scripts/rp-diff.mjs --from 2026-03-22 --to 2027-04-20   # whole fixture
+ *   node scripts/rp-diff.mjs --from 2026-05-01 --to 2026-06-15
  *   node scripts/rp-diff.mjs --month 2026-05 --verbose           # per-day table
  *
  * Options: --fixture <path>  (default test/fixtures/rp-1948.json)
@@ -150,10 +151,10 @@ const noonIstOf = (isoDate) => {
 function compareDay(rp) {
   const engine = dailyPanchanga(noonIstOf(rp.date), CENTRAL_STATION);
 
-  const rpTithi = rp.tithi[0] ?? null;
-  const rpNak = rp.nakshatra[0] ?? null;
-  const rpYoga = rp.yoga[0] ?? null;
-  const rpKarana = rp.karana[0] ?? null;
+  const rpTithi = rp.tithi?.[0] ?? null;
+  const rpNak = rp.nakshatra?.[0] ?? null;
+  const rpYoga = rp.yoga?.[0] ?? null;
+  const rpKarana = rp.karana?.[0] ?? null;
 
   // Moon's rāśi at the engine's own sunrise — the RP's "Moon: in X" is likewise
   // stated for sunrise.
@@ -164,8 +165,12 @@ function compareDay(rp) {
   }
 
   const mismatches = [];
+  const unavailable = [];
   const check = (field, engineVal, rpVal, label) => {
-    if (rpVal === null || rpVal === undefined) return;
+    if (engineVal == null || rpVal == null) {
+      unavailable.push(field);
+      return;
+    }
     if (engineVal !== rpVal) mismatches.push({ field, engine: engineVal, rp: rpVal, label });
   };
 
@@ -207,6 +212,7 @@ function compareDay(rp) {
   return {
     date: rp.date,
     mismatches,
+    unavailable,
     delta: {
       sunrise: deltaMinutes(engine.sunrise, rp.sunrise),
       sunset: deltaMinutes(engine.sunset, rp.sunset),
@@ -274,19 +280,19 @@ const flag = (name) => process.argv.includes(`--${name}`);
 function main() {
   const fixturePath = arg("fixture", join(ROOT, "test/fixtures/rp-1948.json"));
   const fixture = JSON.parse(readFileSync(fixturePath, "utf8"));
+  const days = fixture?.days;
+  if (!Array.isArray(days) || days.length === 0) {
+    console.error(`No daily entries in fixture ${fixturePath}`);
+    process.exit(1);
+  }
 
   const month = arg("month");
   let from = arg("from"), to = arg("to");
   if (month) { from = `${month}-01`; to = `${month}-31`; }
-  if (!from && !to) {
-    // Default to the first whole civil month the fixture covers.
-    const first = fixture.days[0].date.slice(0, 7);
-    from = `${first}-01`; to = `${first}-31`;
-  }
 
-  const selected = fixture.days.filter((d) => (!from || d.date >= from) && (!to || d.date <= to));
+  const selected = days.filter((d) => (!from || d.date >= from) && (!to || d.date <= to));
   if (!selected.length) {
-    console.error(`no fixture days in range ${from}…${to} (fixture covers ${fixture.days[0].date}…${fixture.days.at(-1).date})`);
+    console.error(`No fixture days in range ${from ?? "start"}…${to ?? "end"} (fixture covers ${days[0].date}…${days.at(-1).date})`);
     process.exit(1);
   }
 
@@ -315,14 +321,16 @@ function main() {
   // ── categorical agreement ────────────────────────────────────────────────
   const FIELDS = ["tithi", "paksha", "nakshatra", "yoga", "karana", "moonRashi"];
   console.log("CATEGORICAL AGREEMENT (what day it is)");
-  console.log("  field        agree   mismatch   of which near-sunrise");
+  console.log("  field         agree/compared   mismatch   unavailable   of which near-sunrise");
   for (const f of FIELDS) {
     const ms = results.flatMap((r) => r.mismatches.filter((m) => m.field === f));
     const near = ms.filter((m) => m.nearSunrise).length;
-    const agree = results.length - ms.length;
+    const unavailable = results.filter((r) => r.unavailable.includes(f)).length;
+    const compared = results.length - unavailable;
+    const agreement = `${compared - ms.length}/${compared}`;
     console.log(
-      `  ${f.padEnd(11)}${String(agree).padStart(5)}/${results.length}` +
-      `${String(ms.length).padStart(10)}${String(near).padStart(23)}`
+      `  ${f.padEnd(11)}${agreement.padStart(17)}` +
+      `${String(ms.length).padStart(11)}${String(unavailable).padStart(14)}${String(near).padStart(24)}`
     );
   }
 
@@ -355,13 +363,16 @@ function main() {
         console.log(`  ${r.date}  ${m.field.padEnd(10)} ${m.label}${m.nearSunrise ? `   [near-sunrise: boundary within ${NEAR_SUNRISE_MIN} min of sunrise]` : ""}`);
       }
     }
+  } else if (results.some((r) => r.unavailable.length < FIELDS.length)) {
+    console.log("\nAll comparable categorical values agree.");
   } else {
-    console.log("\nCATEGORICAL MISMATCHES: none.");
+    console.log("\nNo comparable categorical values.");
   }
 
   const jsonOut = arg("json");
   if (jsonOut) {
-    writeFileSync(jsonOut, JSON.stringify({ station: CENTRAL_STATION, range: { from, to }, results }, null, 2));
+    const range = { from: from ?? selected[0].date, to: to ?? selected.at(-1).date };
+    writeFileSync(jsonOut, JSON.stringify({ station: CENTRAL_STATION, range, results }, null, 2));
     console.log(`\nfull per-day diff → ${jsonOut}`);
   }
   console.log();

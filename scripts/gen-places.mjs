@@ -1,129 +1,46 @@
 /**
- * scripts/gen-places.mjs — regenerates api/places.generated.ts: the list of
- * US + Canada cities/towns the HTTP API accepts via `?place=<slug>`.
+ * Regenerate the place catalog for US, Canada, and India.
  *
- * The output is COMMITTED, so day-to-day contributors never run this. Run it
- * only to refresh the city list or change the population cutoff.
+ *   npm ci --prefix scripts/place-data --ignore-scripts
+ *   node scripts/gen-places.mjs                 # refresh the committed catalog
+ *   node scripts/gen-places.mjs scratch/places.ts  # preview the catalog
  *
- *   # one-off: these two packages are NOT project dependencies (data tooling)
- *   npm install --no-save all-the-cities geo-tz
- *   node scripts/gen-places.mjs            # writes api/places.generated.ts
- *
- * Data: `all-the-cities` (GeoNames extract). Timezone: `geo-tz` (offline,
- * full-resolution timezone-boundary-builder polygons, coordinate → IANA zone —
- * this is the hard part, so we look it up per city rather than guessing a
- * state→zone mapping, which is wrong for AZ/IN/etc). India observes a single
- * zone, so every IN record is pinned to Asia/Kolkata: border towns must never
- * pick up a neighbour's zone (tz-lookup's coarse grid put 23 Indian towns in
- * Nepal/Bhutan/Bangladesh/Pakistan/Myanmar time). The run aborts if a US/CA
- * place resolves to a zone outside its own country.
- *
- * Slug: "<name>-<state>" (e.g. "austin-tx"), diacritics stripped, collisions
- * suffixed -2/-3 in descending-population order so the larger city keeps the
- * bare slug. Bare-name lookups (?place=austin) resolve to the most-populous
- * match at runtime (see api/_lib.ts).
+ * POP_MIN and POP_MIN_IN override the US/CA and India population cutoffs.
+ * The pinned data packages supply city records and timezone polygons. India's
+ * admin mapping and the published slug registry live in the repo so generation
+ * can run offline after the tooling has been installed.
  */
-import { writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { randomUUID } from "node:crypto";
+import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const POP_MIN = Number(process.env.POP_MIN ?? 10_000);
-const POP_MIN_IN = Number(process.env.POP_MIN_IN ?? 15_000);
-const OUT = process.argv[2] ?? fileURLToPath(new URL("../api/places.generated.ts", import.meta.url));
+const TOOLING_PACKAGE = new URL("./place-data/package.json", import.meta.url);
+const PUBLISHED_SLUGS = fileURLToPath(new URL("./place-data/published-slugs.json", import.meta.url));
+const CATALOG = fileURLToPath(new URL("../api/places.generated.ts", import.meta.url));
 
-let cities, findTz;
-try {
-  cities = (await import("all-the-cities")).default;
-  findTz = (await import("geo-tz")).find;
-} catch {
-  console.error(
-    "Missing data tooling. Run:\n  npm install --no-save all-the-cities geo-tz\nthen re-run this script.",
-  );
-  process.exit(1);
-}
-
-// GeoNames admin1 codes for Canada → province/territory 2-letter codes.
-// (US admin codes are already USPS 2-letter, so they pass through.)
+// GeoNames admin1 codes for Canada.
 const CA_PROV = {
   "01": "AB", "02": "BC", "03": "MB", "04": "NB", "05": "NL",
   "07": "NS", "08": "ON", "09": "PE", "10": "QC", "11": "SK",
   "12": "YT", "13": "NT", "14": "NU",
 };
 
-// ISO 3166-2:IN abbreviations, keyed by GeoNames admin1 name. Current as of
-// the 2023-11-23 ISO update (CT→CG, OR→OD, TG→TS, UT→UK); api/_lib.ts keeps the
-// pre-2023 slugs resolving via LEGACY_IN_ADMIN.
-const IN_ABBR = {
-  "Andhra Pradesh": "AP", "Arunachal Pradesh": "AR", "Assam": "AS", "Bihar": "BR",
-  "Chhattisgarh": "CG", "Goa": "GA", "Gujarat": "GJ", "Haryana": "HR",
-  "Himachal Pradesh": "HP", "Jammu and Kashmir": "JK", "Jharkhand": "JH",
-  "Karnataka": "KA", "Kerala": "KL", "Madhya Pradesh": "MP", "Maharashtra": "MH",
-  "Manipur": "MN", "Meghalaya": "ML", "Mizoram": "MZ", "Nagaland": "NL",
-  "Odisha": "OD", "Punjab": "PB", "Rajasthan": "RJ", "Sikkim": "SK",
-  "Tamil Nadu": "TN", "Telangana": "TS", "Tripura": "TR", "Uttar Pradesh": "UP",
-  "Uttarakhand": "UK", "West Bengal": "WB", "Andaman and Nicobar Islands": "AN",
-  "Andaman and Nicobar": "AN", // GeoNames' admin1 spelling
-  "Chandigarh": "CH", "Dadra and Nagar Haveli and Daman and Diu": "DH",
-  "Delhi": "DL", "Ladakh": "LA", "Lakshadweep": "LD", "Puducherry": "PY",
+// India entries from https://download.geonames.org/export/dump/admin1CodesASCII.txt
+// mapped to ISO 3166-2:IN suffixes. Legacy 06 and 32 both map to DH.
+const IN_ADMIN = {
+  "01": "AN", "02": "AP", "03": "AS", "05": "CH", "06": "DH", "07": "DL",
+  "09": "GJ", "10": "HR", "11": "HP", "12": "JK", "13": "KL", "14": "LD",
+  "16": "MH", "17": "MN", "18": "ML", "19": "KA", "20": "NL", "21": "OD",
+  "22": "PY", "23": "PB", "24": "RJ", "25": "TN", "26": "TR", "28": "WB",
+  "29": "SK", "30": "AR", "31": "MZ", "32": "DH", "33": "GA", "34": "BR",
+  "35": "MP", "36": "UP", "37": "CG", "38": "JH", "39": "UK", "40": "TS",
+  "41": "LA", "52": "DH",
 };
 
-const slugify = (s) =>
-  s
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "") // strip diacritics: Montréal → Montreal
-    .toLowerCase()
-    .replace(/['’.]/g, "") // drop apostrophes/periods: St. → st, O'Fallon → ofallon
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-
-// GeoNames numeric admin1 code → abbreviation for India, fetched once.
-async function indiaAdmin1() {
-  const res = await fetch("https://download.geonames.org/export/dump/admin1CodesASCII.txt");
-  if (!res.ok) throw new Error(`admin1CodesASCII download failed: HTTP ${res.status}`);
-  const map = {};
-  for (const line of (await res.text()).split("\n")) {
-    const [key, name] = line.split("\t"); // e.g. "IN.16\tMaharashtra\t…"
-    if (!key?.startsWith("IN.") || !name) continue;
-    const clean = name
-      .replace(/^(State of|Union Territory of|National Capital Territory of)\s+/i, "")
-      .trim();
-    map[key.slice(3)] = IN_ABBR[clean] ?? slugify(clean); // fallback: full slugified name
-  }
-  // Pre-2020 GeoNames admin1 codes: 06 (Dadra and Nagar Haveli) and 32 (Daman
-  // and Diu) no longer appear in today's admin1CodesASCII.txt now that both
-  // territories were merged into "Dadra and Nagar Haveli and Daman and Diu",
-  // but `all-the-cities` still tags some city records with the old codes.
-  map["06"] ??= "DH";
-  map["32"] ??= "DH";
-  return map;
-}
-const IN_ADMIN = await indiaAdmin1();
-
-const picked = cities
-  .filter(
-    (c) =>
-      ((c.country === "US" || c.country === "CA") && c.population >= POP_MIN) ||
-      (c.country === "IN" && c.population >= POP_MIN_IN),
-  )
-  .map((c) => {
-    const [longitude, latitude] = c.loc.coordinates;
-    const admin =
-      c.country === "CA" ? CA_PROV[c.adminCode] ?? c.adminCode
-      : c.country === "IN" ? IN_ADMIN[c.adminCode] ?? c.adminCode
-      : c.adminCode;
-    return {
-      name: c.name,
-      admin,
-      country: c.country,
-      latitude: Math.round(latitude * 1e5) / 1e5,
-      longitude: Math.round(longitude * 1e5) / 1e5,
-      timeZone: c.country === "IN" ? "Asia/Kolkata" : findTz(latitude, longitude)[0],
-      population: c.population,
-    };
-  })
-  .sort((a, b) => b.population - a.population || a.name.localeCompare(b.name));
-
-// Guard: a US/CA place must resolve to a zone of its own country. The allowed
-// sets are every zone tzdb's zone1970.tab assigns to US / CA.
+// Zones assigned to US and CA by IANA's zone1970.tab. Shared zones can
+// represent locations on both sides of a border.
 const COUNTRY_ZONES = {
   US: new Set([
     "America/New_York", "America/Detroit", "America/Kentucky/Louisville", "America/Kentucky/Monticello",
@@ -142,37 +59,144 @@ const COUNTRY_ZONES = {
     "America/Dawson", "America/Vancouver", "America/Panama", "America/Puerto_Rico", "America/Phoenix",
   ]),
 };
-const foreign = picked.filter((p) => COUNTRY_ZONES[p.country] && !COUNTRY_ZONES[p.country].has(p.timeZone));
-if (foreign.length) {
-  console.error("Zone outside its country:\n" + foreign.map((p) => `  ${p.name}, ${p.admin} ${p.country} → ${p.timeZone}`).join("\n"));
-  process.exit(1);
+
+// The pinned snapshot treats the abandoned Vernon Lake stop as a city.
+const EXCLUDED_GEONAMES_IDS = new Set([6173865]);
+const RESERVED_ALIASES = ["vernon-bc-2", "washington-dc"];
+
+const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
+const roundCoordinate = (value) => Math.round(value * 1e5) / 1e5;
+const pathKey = (path) => process.platform === "win32" ? path.toLowerCase() : path;
+const slugify = (s) =>
+  s
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/['’.]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+function populationCutoff(name, fallback) {
+  const raw = process.env[name] ?? String(fallback);
+  const value = Number(raw);
+  if (!raw.trim() || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`${name} must be a non-negative integer (received ${JSON.stringify(raw)}).`);
+  }
+  return value;
 }
 
-// Assign slugs, suffixing collisions -2/-3… (largest population keeps bare slug).
-const used = new Map();
-let collisions = 0;
-for (const p of picked) {
-  const base = `${slugify(p.name)}-${p.admin.toLowerCase()}`;
-  const n = (used.get(base) ?? 0) + 1;
-  used.set(base, n);
-  if (n > 1) collisions++;
-  p.slug = n === 1 ? base : `${base}-${n}`;
+function loadTooling() {
+  const { dependencies: versions } = readJson(TOOLING_PACKAGE);
+  const require = createRequire(TOOLING_PACKAGE);
+  try {
+    for (const [name, version] of Object.entries(versions)) {
+      const metadata = readJson(new URL(`./node_modules/${name}/package.json`, TOOLING_PACKAGE));
+      if (metadata.version !== version) throw new Error(`Expected ${name}@${version}, found ${metadata.version}.`);
+    }
+    return { cities: require("all-the-cities"), findTimeZones: require("geo-tz").find, versions };
+  } catch (error) {
+    throw new Error(
+      `Load the pinned tools with npm ci --prefix scripts/place-data --ignore-scripts. ${error.message}`,
+      { cause: error },
+    );
+  }
 }
 
-const rows = picked
-  .map(
-    (p) =>
-      `  { slug: ${JSON.stringify(p.slug)}, name: ${JSON.stringify(p.name)}, admin: ${JSON.stringify(
-        p.admin,
-      )}, country: ${JSON.stringify(p.country)}, latitude: ${p.latitude}, longitude: ${p.longitude}, timeZone: ${JSON.stringify(
-        p.timeZone,
-      )}, population: ${p.population} },`,
-  )
-  .join("\n");
+function timeZoneFor(city, latitude, longitude, findTimeZones) {
+  if (city.country === "IN") return "Asia/Kolkata";
+  const candidates = [...new Set(findTimeZones(latitude, longitude))];
+  const inCountry = candidates.filter((zone) => COUNTRY_ZONES[city.country].has(zone));
+  if (inCountry.length !== 1) {
+    throw new Error(
+      `Expected one timezone for ${city.name} (GeoNames ${city.cityId}, ${city.country}) in ${candidates.join(", ") || "an empty lookup"}, found ${inCountry.length}.`,
+    );
+  }
+  return inCountry[0];
+}
 
-const out = `// AUTO-GENERATED by scripts/gen-places.mjs — DO NOT EDIT BY HAND.
-// Scope: US + Canada (pop >= ${POP_MIN.toLocaleString("en-US")}) + India (pop >= ${POP_MIN_IN.toLocaleString("en-US")}).
-// Timezone resolved offline via tz-lookup. Regenerate: see the script header.
+export function generatePlaces(cities, findTimeZones, publishedSlugs, cutoffs) {
+  const registry = new Map();
+  const reserved = new Set(RESERVED_ALIASES);
+  for (const [id, slug] of Object.entries(publishedSlugs)) {
+    const sourceId = Number(id);
+    if (!Number.isSafeInteger(sourceId) || sourceId <= 0 || registry.has(sourceId)) {
+      throw new Error(`Invalid or repeated GeoNames ID in the published slug registry: ${id}`);
+    }
+    if (typeof slug !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || reserved.has(slug)) {
+      throw new Error(`Invalid or repeated published slug ${JSON.stringify(slug)} for GeoNames ${id}.`);
+    }
+    registry.set(sourceId, slug);
+    reserved.add(slug);
+  }
+
+  const places = [];
+  const seenIds = new Set();
+  for (const city of cities) {
+    const cutoff = cutoffs[city.country];
+    if (cutoff === undefined) continue;
+    if (!Number.isSafeInteger(city.population) || city.population < 0) {
+      throw new Error(`Invalid population for ${city.name} (GeoNames ${city.cityId}).`);
+    }
+    const sourceId = Number(city.cityId);
+    if (city.population < cutoff || EXCLUDED_GEONAMES_IDS.has(sourceId)) continue;
+    if (!Number.isSafeInteger(sourceId) || sourceId <= 0 || seenIds.has(sourceId)) {
+      throw new Error(`Invalid or repeated GeoNames ID ${city.cityId} for ${city.name}.`);
+    }
+    seenIds.add(sourceId);
+
+    const [longitude, latitude] = city.loc?.coordinates ?? [];
+    if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude) || Math.abs(longitude) > 180) {
+      throw new Error(`Invalid coordinates for ${city.name} (GeoNames ${sourceId}).`);
+    }
+    let admin = city.adminCode;
+    if (city.country === "CA") admin = CA_PROV[city.adminCode];
+    if (city.country === "IN") admin = IN_ADMIN[city.adminCode];
+    if (!/^[A-Z]{2}$/.test(admin)) {
+      throw new Error(`Unknown admin code ${city.adminCode} for ${city.name} (GeoNames ${sourceId}, ${city.country}).`);
+    }
+    places.push({
+      sourceId,
+      name: city.name,
+      admin,
+      country: city.country,
+      latitude: roundCoordinate(latitude),
+      longitude: roundCoordinate(longitude),
+      timeZone: timeZoneFor(city, latitude, longitude, findTimeZones),
+      population: city.population,
+    });
+  }
+  if (!places.length) throw new Error("No places meet the population cutoffs.");
+
+  places.sort((a, b) => b.population - a.population || a.name.localeCompare(b.name, "en-US") || a.sourceId - b.sourceId);
+  for (const place of places) {
+    let slug = registry.get(place.sourceId);
+    if (slug === undefined) {
+      const name = slugify(place.name);
+      if (!name) throw new Error(`Could not build a slug for ${place.name} (GeoNames ${place.sourceId}).`);
+      const base = `${name}-${place.admin.toLowerCase()}`;
+      slug = base;
+      for (let suffix = 2; reserved.has(slug); suffix++) slug = `${base}-${suffix}`;
+      registry.set(place.sourceId, slug);
+      reserved.add(slug);
+    }
+    place.slug = slug;
+  }
+  return { places, registry };
+}
+
+function renderCatalog(places, cutoffs, versions) {
+  const number = new Intl.NumberFormat("en-US").format;
+  const rows = places.map((p) =>
+    `  { slug: ${JSON.stringify(p.slug)}, name: ${JSON.stringify(p.name)}, admin: ${JSON.stringify(p.admin)}, ` +
+    `country: ${JSON.stringify(p.country)}, latitude: ${p.latitude}, longitude: ${p.longitude}, ` +
+    `timeZone: ${JSON.stringify(p.timeZone)}, population: ${p.population} },`,
+  ).join("\n");
+
+  return `// AUTO-GENERATED by scripts/gen-places.mjs — DO NOT EDIT BY HAND.
+// Scope: US + Canada (pop >= ${number(cutoffs.US)}) + India (pop >= ${number(cutoffs.IN)}).
+// Cities: all-the-cities@${versions["all-the-cities"]} (GeoNames snapshot).
+// Timezones: geo-tz@${versions["geo-tz"]} (since-1970 polygons) for US/CA, Asia/Kolkata for India.
+// Regenerate: see the script header.
 export interface PlaceRecord {
   /** URL slug, e.g. "austin-tx" or "jaipur-rj". Unique; collisions suffixed -2/-3. */
   slug: string;
@@ -188,13 +212,61 @@ export interface PlaceRecord {
   population: number;
 }
 
-/** ${picked.length.toLocaleString("en-US")} US, Canada & India cities/towns, sorted by descending population. */
+/** ${number(places.length)} US, Canada & India cities/towns, sorted by descending population. */
 export const PLACES: readonly PlaceRecord[] = [
 ${rows}
 ];
 `;
+}
 
-writeFileSync(OUT, out);
-console.error(
-  `Wrote ${picked.length} places (pop >= ${POP_MIN} US/CA, >= ${POP_MIN_IN} IN, ${collisions} slug collisions suffixed) → ${OUT}`,
-);
+function replaceFile(path, content) {
+  mkdirSync(dirname(path), { recursive: true });
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(temporary, content, { encoding: "utf8", flag: "wx" });
+    renameSync(temporary, path);
+  } finally {
+    rmSync(temporary, { force: true });
+  }
+}
+
+function main() {
+  const northAmerica = populationCutoff("POP_MIN", 10_000);
+  const cutoffs = { US: northAmerica, CA: northAmerica, IN: populationCutoff("POP_MIN_IN", 15_000) };
+  const output = resolve(process.argv[2] ?? CATALOG);
+  if (pathKey(output) === pathKey(PUBLISHED_SLUGS)) {
+    throw new Error("Choose a catalog output path other than the published slug registry.");
+  }
+
+  const { cities, findTimeZones, versions } = loadTooling();
+  const publishing = pathKey(output) === pathKey(CATALOG);
+  const lockPath = `${PUBLISHED_SLUGS}.lock`;
+  const lock = publishing ? openSync(lockPath, "wx") : undefined;
+  try {
+    const published = readJson(PUBLISHED_SLUGS);
+    const { places, registry } = generatePlaces(cities, findTimeZones, published, cutoffs);
+    const catalog = renderCatalog(places, cutoffs, versions);
+    if (publishing && registry.size > Object.keys(published).length) {
+      // Reserve new slugs before publishing them. A rerun can reuse the same
+      // reservations if the catalog write fails.
+      replaceFile(PUBLISHED_SLUGS, JSON.stringify(Object.fromEntries(registry), null, 2) + "\n");
+    }
+    replaceFile(output, catalog);
+    const counts = Object.keys(cutoffs).map((country) => `${country} ${places.filter((p) => p.country === country).length}`);
+    console.log(`Wrote ${places.length} places (${counts.join(", ")}) to ${output}.`);
+  } finally {
+    if (lock !== undefined) {
+      closeSync(lock);
+      rmSync(lockPath);
+    }
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try {
+    main();
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}
