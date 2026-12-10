@@ -19,7 +19,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
-          # Vitest 4 requires Node ^22.12 || ^24 || >=26; 22.x resolves to a
+          # Vitest 5 requires Node ^22.12 || ^24 || >=26; 22.x resolves to a
           # compatible release.
           node-version: "22"
           cache: npm
