@@ -55,8 +55,8 @@
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
-    "sweph": "^2.10.3-7",
-    "typescript": "^6.0.3",
+    "sweph": "^2.10.4",
+    "typescript": "^7.0.2",
     "vitest": "^5.0.5"
   }
 }
