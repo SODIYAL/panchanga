@@ -134,7 +134,7 @@ describe("Lahiri realization is Swiss-Ephemeris-aligned (O4 recalibration)", () 
   });
 });
 
-describe("Holika Dahan / Rakhi Bhadra day-retention (KNOWN_ISSUES O2, resolved)", () => {
+describe("Holika Dahan / Rakhi Bhadra day-retention (classical retention rule)", () => {
   // The classical rule: a wholly-Bhadra-covered window keeps its own day when
   // Bhadra clears before the rite's deadline — MIDNIGHT for the Holikā night
   // fire, PRADOṢA-END for daytime Rakhi — and shifts to the Bhadra-free udaya
@@ -162,7 +162,7 @@ describe("Holika Dahan / Rakhi Bhadra day-retention (KNOWN_ISSUES O2, resolved)"
   });
 });
 
-describe("Durga Ashtami udaya precedence (KNOWN_ISSUES O1, resolved)", () => {
+describe("Durga Ashtami udaya precedence (unified with Maha Navami)", () => {
   // Unified with maha-navami's udaya. The policies diverge only in 2028, where
   // published India dates (mpanchang/hindusphere, Drik-derived) give Ashtami
   // Sep 26 + Navami Sep 27 — the udaya reading (max-window-fraction gave Sep 25).
@@ -176,4 +176,34 @@ describe("Durga Ashtami udaya precedence (KNOWN_ISSUES O1, resolved)", () => {
     expect(dateOf(2026, DELHI, "durga-ashtami")).toBe("2026-10-19");
     expect(dateOf(2027, DELHI, "durga-ashtami")).toBe("2027-10-07");
   });
+});
+
+describe("kṣaya-māsa (lost month) redistribution (Dharmasindhu half rule)", () => {
+  // Convention (Dharmasindhu, Kāla-nirṇaya ch. 3): the kṣaya lunation (two
+  // saṅkrāntis) is "the pūrvārdha of the first month and the uttarārdha of the
+  // second" — śukla pakṣa carries the first month, kṛṣṇa pakṣa the second. The
+  // halves that have no lunation of their own (first month's kṛṣṇa, second
+  // month's śukla) are rolled into the same tithis of the kṣaya lunation.
+  // Engine kṣaya lunations 1900–2200: Kārtika–Mārgaśīrṣa 1963, Pauṣa–Māgha
+  // 1983, Mārgaśīrṣa–Pauṣa 2123/24.
+  it("Mahāśivarātri 1983 → Feb 11 (kṛṣṇa 14 of the Pauṣa–Māgha kṣaya lunation)", () => {
+    expect(dateOf(1983, DELHI, "maha-shivratri")).toBe("1983-02-11");
+  });
+  it("Vasant Pañcamī 1983 → Jan 19 (Māgha śukla rolled into the kṣaya śukla)", () => {
+    expect(dateOf(1983, DELHI, "vasant-panchami")).toBe("1983-01-19");
+  });
+  it("Gītā Jayantī 1963 resolves inside the Kārtika–Mārgaśīrṣa kṣaya lunation", () => {
+    expect(dateOf(1963, DELHI, "gita-jayanti")).toBe(dateOf(1963, DELHI, "ekadashi-kartika-shukla"));
+  });
+  it("kṣaya kṛṣṇa roll-ins stay in the kṣaya lunation (not the adhika one, not next year)", () => {
+    expect(dateOf(1983, DELHI, "amavasya-magha")).toBe("1983-02-12"); // Mauni Amāvāsyā
+    expect(dateOf(1963, DELHI, "kalabhairav-jayanti")).toBe("1963-12-07");
+  });
+  for (const year of [1963, 1964, 1983, 2123, 2124]) {
+    it(`${year}: every festival rule resolves to a date at New Delhi`, () => {
+      const undated = computeFestivals(year, DELHI, { rules: allRules(year) })
+        .results.filter((r) => !r.date).map((r) => r.id);
+      expect(undated).toEqual([]);
+    });
+  }
 });

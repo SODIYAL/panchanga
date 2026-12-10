@@ -41,6 +41,7 @@ import {
   newMoons,
   solarIngress,
   lunarMonth,
+  LUNAR_MONTH_NAMES,
   NAKSHATRA_NAMES,
 } from "./elements.js";
 
@@ -561,6 +562,12 @@ function tithiIntervalInLunationUncached(
  * tithis resolve), find tithi `n` in each, and keep the occurrence whose
  * pūrṇimānta month label matches the rule's. More than one match can occur only
  * across an adhika month — we return the earliest and record the rest.
+ *
+ * Kṣaya year: the merged lunation's śukla pakṣa is labelled with the first
+ * month and its kṛṣṇa pakṣa with the second, so the first month's kṛṣṇa half
+ * and the second month's śukla half have no lunation of their own. Their
+ * festivals are rolled into the same tithi of the kṣaya lunation ("absorbed"
+ * matches); a lunation's own label is always preferred over an absorbed one.
  */
 function findTithiIntervalInMonth(
   n: number,
@@ -578,7 +585,7 @@ function findTithiIntervalInMonth(
   // This must be decided BEFORE scanning so we can adjust label matching.
   const requestsAdhika = /adhika/i.test(monthPurnimanta);
 
-  const matches: { interval: { start: Date; end: Date }; adhika: boolean }[] = [];
+  const matches: { interval: { start: Date; end: Date }; adhika: boolean; absorbed: boolean }[] = [];
   const seen = new Set<number>();
 
   for (const nmStart of starts) {
@@ -602,10 +609,34 @@ function findTithiIntervalInMonth(
     // itself belongs to an adhika lunation (prevents nija kṛṣṇa-pakṣa false hits).
     const amantaMatch = requestsAdhika && lm.adhika &&
       normalizeLabel(lm.amantaLabel) === normalizeLabel(monthPurnimanta);
-    if (purnimantaMatch || amantaMatch) {
-      matches.push({ interval, adhika: lm.adhika });
+    // Kṣaya roll-in: the half of the merged pair that this pakṣa does NOT carry.
+    // Śukla also serves the second month's śukla; kṛṣṇa also serves the first
+    // month's kṛṣṇa (pūrṇimānta label = that amānta month + 1).
+    let absorbedMatch = false;
+    if (!purnimantaMatch && !requestsAdhika && lm.kshaya && lm.kshayaMonths) {
+      const [first, second] = lm.kshayaMonths;
+      const absorbedPurnimanta = lm.paksha === "shukla" ? second : (first + 1) % 12;
+      absorbedMatch =
+        normalizeLabel(LUNAR_MONTH_NAMES[absorbedPurnimanta]) === normalizeLabel(monthPurnimanta);
+    }
+    if (purnimantaMatch || amantaMatch || absorbedMatch) {
+      matches.push({ interval, adhika: lm.adhika, absorbed: absorbedMatch });
     }
   }
+
+  // A kṣaya roll-in is a non-adhika match, so it competes under the same
+  // nija-then-earliest selection below; say so when it is the one chosen.
+  const pick = (m: (typeof matches)[number]): { start: Date; end: Date } => {
+    if (m.absorbed) {
+      const mid = new Date((m.interval.start.getTime() + m.interval.end.getTime()) / 2);
+      const [first, second] = lunarMonth(mid).kshayaMonths!;
+      diagnostics.push(
+        `kṣaya-māsa: "${monthPurnimanta}" pakṣa has no lunation of its own; observed on tithi ${n} ` +
+          `of the merged ${LUNAR_MONTH_NAMES[first]}–${LUNAR_MONTH_NAMES[second]} kṣaya lunation`,
+      );
+    }
+    return m.interval;
+  };
 
   if (matches.length === 0) {
     if (requestsAdhika) {
@@ -631,7 +662,7 @@ function findTithiIntervalInMonth(
           `${matches.length} occurrences of tithi ${n} in "${monthPurnimanta}" ${year} ` +
             `(adhika month present); rule requests Adhika — selecting the adhika lunation`,
         );
-        return adhika.interval;
+        return pick(adhika);
       }
       // No adhika lunation found among matches despite requestsAdhika — should not
       // happen if normalizeLabel correctly stripped the prefix, but guard anyway.
@@ -648,7 +679,7 @@ function findTithiIntervalInMonth(
           `${matches.length} occurrences of tithi ${n} in "${monthPurnimanta}" ${year} ` +
             `(adhika month present); preferring the Nija (non-adhika) lunation`,
         );
-        return nija.interval;
+        return pick(nija);
       }
       // All matches are adhika (unusual) — fall back to earliest.
       diagnostics.push(
@@ -669,11 +700,11 @@ function findTithiIntervalInMonth(
       return null;
     }
     // Single adhika match — return it directly.
-    return matches[0].interval;
+    return pick(matches[0]);
   }
 
   matches.sort((a, b) => a.interval.start.getTime() - b.interval.start.getTime());
-  return matches[0].interval;
+  return pick(matches[0]);
 }
 
 /** Normalise a month label for comparison (lower, strip Adhika/Nija/Shuddha). */

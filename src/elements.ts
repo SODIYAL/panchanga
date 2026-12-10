@@ -655,6 +655,12 @@ export interface LunarMonth {
   adhika: boolean;
   /** True if this lunation is a kṣaya (lost) month (two saṅkrāntis). */
   kshaya: boolean;
+  /**
+   * For a kṣaya lunation only: the two merged amānta month indices
+   * `[first, second]`. Śukla pakṣa is labelled `first`, kṛṣṇa pakṣa `second`
+   * (Dharmasindhu: pūrvārdha of the first month, uttarārdha of the second).
+   */
+  kshayaMonths?: [number, number];
   /** Amānta month name index 0..11 (independent of the chosen system). */
   amantaMonth: number;
   /** Amānta label (with "Adhika"/"Nija" prefix where applicable). */
@@ -717,9 +723,11 @@ function sankrantisInLunation(nmStartMs: number, nmEndMs: number): number[] {
  *       • exactly 1  → ordinary month, name = entered-rāśi index (0=Chaitra).
  *       • 0          → ADHIKA: name = the FOLLOWING lunation's saṅkrānti rāśi
  *                      (look ahead to the next new moon and its saṅkrānti).
- *       • 2          → KṢAYA: month is lost; name = the FIRST entered rāśi
- *                      (the kṣaya month carries the earlier name; the later
- *                      one is dropped). Flagged kshaya:true.
+ *       • 2          → KṢAYA: two months merge into one lunation. Per the
+ *                      Dharmasindhu (Kāla-nirṇaya ch. 3) it is "the pūrvārdha
+ *                      of the first month and the uttarārdha of the second":
+ *                      śukla pakṣa = FIRST entered rāśi's month, kṛṣṇa pakṣa =
+ *                      SECOND's. Flagged kshaya:true with kshayaMonths set.
  *  3. Pūrṇimānta label: in the kṛṣṇa pakṣa it rolls forward to the next month
  *     name; in the śukla pakṣa it equals the amānta name. (Adhika/Nija prefix
  *     carries through unchanged.)
@@ -760,6 +768,7 @@ function lunarMonthUncached(at: FlexibleDateTime, system: MonthSystem): LunarMon
   let amantaMonth: number;
   let adhika = false;
   let kshaya = false;
+  let kshayaMonths: [number, number] | undefined;
 
   if (sankrantis.length === 1) {
     amantaMonth = sankrantis[0];
@@ -773,9 +782,11 @@ function lunarMonthUncached(at: FlexibleDateTime, system: MonthSystem): LunarMon
       // Degenerate fallback: name after the Sun's rāśi at nmEnd.
       : siderealSunRashi(new Date(nmEndMs));
   } else {
-    // Two (or more) saṅkrāntis: kṣaya. Carry the first entered rāśi name.
+    // Two saṅkrāntis: kṣaya. Śukla pakṣa carries the first entered rāśi's
+    // month, kṛṣṇa pakṣa the second's (Dharmasindhu half rule).
     kshaya = true;
-    amantaMonth = sankrantis[0];
+    kshayaMonths = [sankrantis[0], sankrantis[1]];
+    amantaMonth = paksha === "shukla" ? sankrantis[0] : sankrantis[1];
   }
 
   const amantaName = LUNAR_MONTH_NAMES[amantaMonth];
@@ -797,6 +808,7 @@ function lunarMonthUncached(at: FlexibleDateTime, system: MonthSystem): LunarMon
     paksha,
     adhika,
     kshaya,
+    ...(kshayaMonths ? { kshayaMonths } : {}),
     amantaMonth,
     amantaLabel,
     purnimantaLabel,

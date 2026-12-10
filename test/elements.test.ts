@@ -523,3 +523,30 @@ describe("property: consecutive tithiBoundaries tile the timeline (no gap/overla
     }
   });
 });
+
+describe("lunarMonth — kṣaya Pauṣa–Māgha 1983 (Dharmasindhu half rule)", () => {
+  const shukla = lunarMonth(new Date("1983-01-25T06:00:00Z"));
+  const krishna = lunarMonth(new Date("1983-02-08T06:00:00Z"));
+
+  it("both pakṣas are flagged kshaya and neither adhika", () => {
+    expect([shukla.kshaya, krishna.kshaya]).toEqual([true, true]);
+    expect([shukla.adhika, krishna.adhika]).toEqual([false, false]);
+  });
+
+  it("śukla pakṣa (pūrvārdha) carries the first month, Pauṣa", () => {
+    expect(shukla.paksha).toBe("shukla");
+    expect(shukla.amantaLabel).toBe("Pausha");
+    expect(shukla.purnimantaLabel).toBe("Pausha");
+  });
+
+  it("kṛṣṇa pakṣa (uttarārdha) carries the second month, Māgha", () => {
+    expect(krishna.paksha).toBe("krishna");
+    expect(krishna.amantaLabel).toBe("Magha");
+    expect(krishna.purnimantaLabel).toBe("Phalguna");
+  });
+
+  it("exposes the merged pair of amānta month indices", () => {
+    expect(shukla.kshayaMonths).toEqual([9, 10]);
+    expect(krishna.kshayaMonths).toEqual([9, 10]);
+  });
+});

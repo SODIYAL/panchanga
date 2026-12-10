@@ -6,7 +6,7 @@
  * SCRIPTURE-FIRST POLICY (docs/plans/2026-07-02-jyotisha-kundali-guna-milan.md)
  *  • Positions are dṛk — the accurate ephemeris — per the Siddhāntic dṛk-tulya
  *    directive (computation must agree with the observed sky). Sidereal frame
- *    is the calibrated Lahiri realization (ayanamsha.ts, KNOWN_ISSUES R6).
+ *    is the calibrated Lahiri realization (ayanamsha.ts, O4 recalibration).
  *  • Rāhu/Ketu DEFAULT to the MEAN node: Parāśara-era gaṇita computes the mean
  *    node; the true (osculating) node is a modern refinement offered as
  *    `node: "true"` (Drik Panchang exposes the same choice).

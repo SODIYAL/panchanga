@@ -346,8 +346,8 @@ export const CORE_RULES: FestivalRule[] = [
       paksha: "shukla",
       tithi: 8,
       window: "sunrise",
-      // UDAYA, matching maha-navami (was max-window-fraction — KNOWN_ISSUES
-      // O1). The two policies agree 2024–2027 and diverge in 2028, where Drik
+      // UDAYA, matching maha-navami (was max-window-fraction until
+      // the 2028 Drik check). The two policies agree 2024–2027 and diverge in 2028, where Drik
       // lists BOTH Durgā Aṣṭamī and Mahā Navamī on Sep 26 (a Navamī
       // tithi-kṣaya/Sandhi year): the udaya reading. Unifying the precedence
       // makes the adjacent Aṣṭamī/Navamī pair consistent by construction.

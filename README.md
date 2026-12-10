@@ -329,7 +329,7 @@ The **ephemeris audit** measures every aṅga boundary and replays every festiva
 decision (2024–2032 × 4 cities) against the Swiss Ephemeris (see
 [`EPHEMERIS_AUDIT.md`](EPHEMERIS_AUDIT.md)). After two empirical calibrations — the
 Lahiri realization to Swiss `SE_SIDM_LAHIRI` (anchor + IAU 2006; pinned by Drik's 2031
-London Makar Saṅkrānti, `KNOWN_ISSUES.md` R6) and the elongation to the apparent-place
+London Makar Saṅkrānti; see `src/ayanamsha.ts`) and the elongation to the apparent-place
 pairing (+16.48″, the solar aberration) — tithi boundaries agree within **10 s**,
 saṅkrānti instants within 40 s, and **zero** of ~6,700 festival decisions are
 ephemeris-sensitive.
@@ -368,7 +368,7 @@ ones to be aware of:
 - **Ganga Dussehra, Balram Jayanti — definitional, follow HSNA.** Ganga Dussehra uses the
   adhika Jyeṣṭha when present (matching Drik); Balram Jayanti follows HSNA's Kṛṣṇa-Ṣaṣṭhī
   rather than Drik's Śukla-Ṣaṣṭhī.
-- **Durga Aṣṭamī / Mahā Navamī — resolved to udaya** (`KNOWN_ISSUES.md` R8): both use
+- **Durga Aṣṭamī / Mahā Navamī — resolved to udaya**: both use
   udaya precedence, matching published India dates in the 2028 divergence year. The
   Sandhi-Pūjā junction remains a muhūrta-level display convention, not a date selector.
 - **Pinned ±1 edges:** Kārtika Pūrṇimā snāna, Sarva-Pitṛ Amāvāsyā, Mithuna Saṅkrānti,
