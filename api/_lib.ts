@@ -135,11 +135,37 @@ for (const p of ALL_PLACES) {
   if (!BY_NAME.has(key)) BY_NAME.set(key, p);
 }
 
-/** Resolve a `?place=` token: exact slug → alias → bare city name (largest). */
+/** Pre-2023 India state suffixes → current ISO 3166-2:IN codes (2023-11-23
+ *  update), plus the old long-form Andaman slug. Old links keep resolving. */
+const LEGACY_IN_ADMIN: Record<string, string> = {
+  tg: "ts",
+  or: "od",
+  ct: "cg",
+  ut: "uk",
+  "andaman-and-nicobar": "an",
+};
+const LEGACY_IN_SLUG = new RegExp(`-(${Object.keys(LEGACY_IN_ADMIN).join("|")})(-\\d+)?$`);
+
+/** An old India slug (e.g. "hyderabad-tg") → its current record, India only, so
+ *  a US code that happens to match (OR, UT, CT) can never be redirected. */
+function lookupLegacyIndiaSlug(key: string): Place | undefined {
+  const m = LEGACY_IN_SLUG.exec(key);
+  if (!m) return undefined;
+  const p = BY_SLUG.get(`${key.slice(0, m.index)}-${LEGACY_IN_ADMIN[m[1]]}${m[2] ?? ""}`);
+  return p?.country === "IN" ? p : undefined;
+}
+
+/** Resolve a `?place=` token: exact slug → alias → legacy India slug → bare
+ *  city name (largest). */
 function lookupPlace(raw: string): Place | undefined {
   const key = normalizeKey(raw);
   const aliased = ALIASES[key];
-  return BY_SLUG.get(key) ?? (aliased ? BY_SLUG.get(aliased) : undefined) ?? BY_NAME.get(key);
+  return (
+    BY_SLUG.get(key) ??
+    (aliased ? BY_SLUG.get(aliased) : undefined) ??
+    lookupLegacyIndiaSlug(key) ??
+    BY_NAME.get(key)
+  );
 }
 
 export type Query = Record<string, string | string[] | undefined>;
@@ -634,7 +660,7 @@ export function handle(path: string, query: Query, now: { today: string; year: n
         // Hyphen-collapsed form so a squashed query ("dehradun", "jerseycity")
         // still matches a multi-word NAME ("Dehra Dūn", "Jersey City"). Only
         // the name is compacted — compacting the slug would glue the name to
-        // the state suffix ("dehradunut") and make ?q=nut a false hit.
+        // the state suffix ("dehradunuk") and make ?q=nuk a false hit.
         const compactKey = key.replace(/-/g, "");
         const country = (first(query, "country") ?? "").toUpperCase();
         const rawLimit = Number(first(query, "limit"));

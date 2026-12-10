@@ -7,6 +7,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { handle, type Query } from "../api/_lib.js";
+import { PLACES } from "../api/places.generated.js";
 
 const NOW = { today: "2026-06-25", year: 2026 };
 const call = (route: string, query: Query = {}) => handle(route, query, NOW);
@@ -59,6 +60,33 @@ describe("api /panchanga", () => {
     // new-york (alias) and london (non-US/CA extra) resolve to the expected cities
     expect((call("/api/panchanga", { place: "new-york" }).body as any).location.name).toBe("New York City");
     expect((call("/api/panchanga", { place: "london" }).body as any).location.timeZone).toBe("Europe/London");
+  });
+
+  it("uses current ISO 3166-2:IN codes and keeps pre-2023 India slugs resolving", () => {
+    // 2023-11-23 ISO update: TG→TS, OR→OD, CT→CG, UT→UK.
+    const loc = (place: string) => (call("/api/panchanga", { place }).body as any).location;
+    expect(loc("hyderabad-ts").admin).toBe("TS");
+    for (const [legacy, name] of [["hyderabad-tg", "Hyderabad"], ["bhubaneshwar-or", "Bhubaneshwar"],
+      ["raipur-ct", "Raipur"], ["dehra-dun-ut", "Dehra Dūn"], ["khairagarh-ct-2", "Khairāgarh"],
+      ["port-blair-andaman-and-nicobar", "Port Blair"]]) {
+      expect(loc(legacy)?.name, legacy).toBe(name);
+      expect(loc(legacy).country, legacy).toBe("IN");
+    }
+    // A US state code that matches a legacy India code still resolves to the US city.
+    expect(loc("portland-or").country).toBe("US");
+    expect(loc("salt-lake-city-ut").country).toBe("US");
+  });
+
+  it("every India place is on Asia/Kolkata; border towns too (was Nepal/Pakistan time)", () => {
+    for (const place of ["madhubani-br", "sitamarhi-br", "bijbehara-jk", "jaigaon-wb"]) {
+      expect((call("/api/panchanga", { place }).body as any).location.timeZone, place).toBe("Asia/Kolkata");
+    }
+    const offZone = PLACES.filter((p) => p.country === "IN" && p.timeZone !== "Asia/Kolkata");
+    expect(offZone.map((p) => p.slug)).toEqual([]);
+  });
+
+  it("Yuma, AZ is on Arizona time (no DST), not Pacific", () => {
+    expect((call("/api/panchanga", { place: "yuma-az" }).body as any).location.timeZone).toBe("America/Phoenix");
   });
 });
 
@@ -113,10 +141,10 @@ describe("api /places (search)", () => {
   });
 
   it("matches a hyphen-collapsed compact form: ?q=dehradun finds Dehra Dūn", () => {
-    // GeoNames spells it "Dehra Dūn" → slug "dehra-dun-ut"; a squashed query
+    // GeoNames spells it "Dehra Dūn" → slug "dehra-dun-uk"; a squashed query
     // (no space/hyphen) must still hit it, the same way ?q=jerseycity should.
     const body = call("/api/places", { q: "dehradun" }).body as any;
-    expect(body.places.some((p: any) => p.slug === "dehra-dun-ut")).toBe(true);
+    expect(body.places.some((p: any) => p.slug === "dehra-dun-uk")).toBe(true);
   });
 
   it("does NOT de-dupe twin cities straddling a border: ?q=kansas city keeps MO and KS", () => {
@@ -127,11 +155,11 @@ describe("api /places (search)", () => {
     expect(body.places.some((p: any) => p.slug === "kansas-city-ks")).toBe(true);
   });
 
-  it("compact matching stops at the name: ?q=nut must not leak across the name/state slug boundary", () => {
-    // Compacting the whole slug would glue name and state ("dehra-dun-ut" →
-    // "dehradunut"), making ?q=nut a false hit. Only the NAME is compacted.
-    const body = call("/api/places", { q: "nut", limit: "100" }).body as any;
-    expect(body.places.some((p: any) => p.slug === "dehra-dun-ut")).toBe(false);
+  it("compact matching stops at the name: ?q=nuk must not leak across the name/state slug boundary", () => {
+    // Compacting the whole slug would glue name and state ("dehra-dun-uk" →
+    // "dehradunuk"), making ?q=nuk a false hit. Only the NAME is compacted.
+    const body = call("/api/places", { q: "nuk", limit: "100" }).body as any;
+    expect(body.places.some((p: any) => p.slug === "dehra-dun-uk")).toBe(false);
   });
 
   it("country filter generalizes beyond US/CA: ?country=IN restricts results to India", () => {

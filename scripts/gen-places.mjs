@@ -6,12 +6,17 @@
  * only to refresh the city list or change the population cutoff.
  *
  *   # one-off: these two packages are NOT project dependencies (data tooling)
- *   npm install --no-save all-the-cities tz-lookup
+ *   npm install --no-save all-the-cities geo-tz
  *   node scripts/gen-places.mjs            # writes api/places.generated.ts
  *
- * Data: `all-the-cities` (GeoNames extract). Timezone: `tz-lookup` (offline,
- * coordinate → IANA zone — this is the hard part, so we look it up per city
- * rather than guessing a state→zone mapping, which is wrong for AZ/IN/etc).
+ * Data: `all-the-cities` (GeoNames extract). Timezone: `geo-tz` (offline,
+ * full-resolution timezone-boundary-builder polygons, coordinate → IANA zone —
+ * this is the hard part, so we look it up per city rather than guessing a
+ * state→zone mapping, which is wrong for AZ/IN/etc). India observes a single
+ * zone, so every IN record is pinned to Asia/Kolkata: border towns must never
+ * pick up a neighbour's zone (tz-lookup's coarse grid put 23 Indian towns in
+ * Nepal/Bhutan/Bangladesh/Pakistan/Myanmar time). The run aborts if a US/CA
+ * place resolves to a zone outside its own country.
  *
  * Slug: "<name>-<state>" (e.g. "austin-tx"), diacritics stripped, collisions
  * suffixed -2/-3 in descending-population order so the larger city keeps the
@@ -25,13 +30,13 @@ const POP_MIN = Number(process.env.POP_MIN ?? 10_000);
 const POP_MIN_IN = Number(process.env.POP_MIN_IN ?? 15_000);
 const OUT = process.argv[2] ?? fileURLToPath(new URL("../api/places.generated.ts", import.meta.url));
 
-let cities, tzLookup;
+let cities, findTz;
 try {
   cities = (await import("all-the-cities")).default;
-  tzLookup = (await import("tz-lookup")).default;
+  findTz = (await import("geo-tz")).find;
 } catch {
   console.error(
-    "Missing data tooling. Run:\n  npm install --no-save all-the-cities tz-lookup\nthen re-run this script.",
+    "Missing data tooling. Run:\n  npm install --no-save all-the-cities geo-tz\nthen re-run this script.",
   );
   process.exit(1);
 }
@@ -44,16 +49,19 @@ const CA_PROV = {
   "12": "YT", "13": "NT", "14": "NU",
 };
 
-// ISO 3166-2:IN abbreviations, keyed by GeoNames admin1 name.
+// ISO 3166-2:IN abbreviations, keyed by GeoNames admin1 name. Current as of
+// the 2023-11-23 ISO update (CT→CG, OR→OD, TG→TS, UT→UK); api/_lib.ts keeps the
+// pre-2023 slugs resolving via LEGACY_IN_ADMIN.
 const IN_ABBR = {
   "Andhra Pradesh": "AP", "Arunachal Pradesh": "AR", "Assam": "AS", "Bihar": "BR",
-  "Chhattisgarh": "CT", "Goa": "GA", "Gujarat": "GJ", "Haryana": "HR",
+  "Chhattisgarh": "CG", "Goa": "GA", "Gujarat": "GJ", "Haryana": "HR",
   "Himachal Pradesh": "HP", "Jammu and Kashmir": "JK", "Jharkhand": "JH",
   "Karnataka": "KA", "Kerala": "KL", "Madhya Pradesh": "MP", "Maharashtra": "MH",
   "Manipur": "MN", "Meghalaya": "ML", "Mizoram": "MZ", "Nagaland": "NL",
-  "Odisha": "OR", "Punjab": "PB", "Rajasthan": "RJ", "Sikkim": "SK",
-  "Tamil Nadu": "TN", "Telangana": "TG", "Tripura": "TR", "Uttar Pradesh": "UP",
-  "Uttarakhand": "UT", "West Bengal": "WB", "Andaman and Nicobar Islands": "AN",
+  "Odisha": "OD", "Punjab": "PB", "Rajasthan": "RJ", "Sikkim": "SK",
+  "Tamil Nadu": "TN", "Telangana": "TS", "Tripura": "TR", "Uttar Pradesh": "UP",
+  "Uttarakhand": "UK", "West Bengal": "WB", "Andaman and Nicobar Islands": "AN",
+  "Andaman and Nicobar": "AN", // GeoNames' admin1 spelling
   "Chandigarh": "CH", "Dadra and Nagar Haveli and Daman and Diu": "DH",
   "Delhi": "DL", "Ladakh": "LA", "Lakshadweep": "LD", "Puducherry": "PY",
 };
@@ -108,11 +116,37 @@ const picked = cities
       country: c.country,
       latitude: Math.round(latitude * 1e5) / 1e5,
       longitude: Math.round(longitude * 1e5) / 1e5,
-      timeZone: tzLookup(latitude, longitude),
+      timeZone: c.country === "IN" ? "Asia/Kolkata" : findTz(latitude, longitude)[0],
       population: c.population,
     };
   })
   .sort((a, b) => b.population - a.population || a.name.localeCompare(b.name));
+
+// Guard: a US/CA place must resolve to a zone of its own country. The allowed
+// sets are every zone tzdb's zone1970.tab assigns to US / CA.
+const COUNTRY_ZONES = {
+  US: new Set([
+    "America/New_York", "America/Detroit", "America/Kentucky/Louisville", "America/Kentucky/Monticello",
+    "America/Indiana/Indianapolis", "America/Indiana/Vincennes", "America/Indiana/Winamac",
+    "America/Indiana/Marengo", "America/Indiana/Petersburg", "America/Indiana/Vevay", "America/Chicago",
+    "America/Indiana/Tell_City", "America/Indiana/Knox", "America/Menominee", "America/North_Dakota/Center",
+    "America/North_Dakota/New_Salem", "America/North_Dakota/Beulah", "America/Denver", "America/Boise",
+    "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "America/Juneau", "America/Sitka",
+    "America/Metlakatla", "America/Yakutat", "America/Nome", "America/Adak", "Pacific/Honolulu",
+  ]),
+  CA: new Set([
+    "America/St_Johns", "America/Halifax", "America/Glace_Bay", "America/Moncton", "America/Goose_Bay",
+    "America/Toronto", "America/Iqaluit", "America/Winnipeg", "America/Resolute", "America/Rankin_Inlet",
+    "America/Regina", "America/Swift_Current", "America/Edmonton", "America/Cambridge_Bay",
+    "America/Inuvik", "America/Dawson_Creek", "America/Fort_Nelson", "America/Whitehorse",
+    "America/Dawson", "America/Vancouver", "America/Panama", "America/Puerto_Rico", "America/Phoenix",
+  ]),
+};
+const foreign = picked.filter((p) => COUNTRY_ZONES[p.country] && !COUNTRY_ZONES[p.country].has(p.timeZone));
+if (foreign.length) {
+  console.error("Zone outside its country:\n" + foreign.map((p) => `  ${p.name}, ${p.admin} ${p.country} → ${p.timeZone}`).join("\n"));
+  process.exit(1);
+}
 
 // Assign slugs, suffixing collisions -2/-3… (largest population keeps bare slug).
 const used = new Map();
@@ -144,7 +178,7 @@ export interface PlaceRecord {
   slug: string;
   /** Display name (with diacritics), e.g. "Montréal". */
   name: string;
-  /** State (USPS) or province/territory 2-letter code. */
+  /** State (USPS), province/territory, or ISO 3166-2:IN 2-letter code. */
   admin: string;
   country: "US" | "CA" | "IN";
   latitude: number;
