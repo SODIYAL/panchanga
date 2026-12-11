@@ -17,11 +17,15 @@
     <p class="sub">Drik Panchanga (Smārta, pūrṇimānta) — tithi, nakṣatra, festivals &amp; eclipses, as JSON.</p>
 
     <h2>Endpoints</h2>
-    <p>All are <code>GET</code>, return JSON (except the <code>.ics</code> feed), and accept a location as either a <code>place</code> slug or explicit <code>lat</code>, <code>lng</code> &amp; <code>tz</code>.</p>
+    <p>All are <code>GET</code>, return JSON (except the <code>.ics</code> feed, the chart SVG and the HTML report), and accept a location as either a <code>place</code> slug or explicit <code>lat</code>, <code>lng</code> &amp; <code>tz</code>.</p>
     <ul>
       <li><a href="/api/panchanga?place=calgary-ab"><code>/api/panchanga?date=YYYY-MM-DD&amp;place=calgary-ab</code></a> — the day's pañcāṅga</li>
       <li><a href="/api/festivals?place=calgary-ab"><code>/api/festivals?year=2026&amp;place=calgary-ab</code></a> — the year's festivals</li>
       <li><a href="/api/eclipses?place=calgary-ab"><code>/api/eclipses?year=2026&amp;place=calgary-ab</code></a> — grahaṇas (eclipses)</li>
+      <li><a href="/api/kundali?dob=1996-08-15&amp;tob=09:30&amp;place=new-delhi"><code>/api/kundali?dob=YYYY-MM-DD&amp;tob=HH:MM&amp;place=new-delhi</code></a> — janma-kuṇḍalī with full analysis: positions, houses, daśās, strengths, aṣṭakavarga, yogas, doṣas, sensitive points (add <code>&amp;transitAt=YYYY-MM-DD</code>, <code>&amp;timeline=life</code>, <code>&amp;varshaYear=YYYY</code>, <code>&amp;vargas=all</code>)</li>
+      <li><a href="/api/kundali-chart?dob=1996-08-15&amp;tob=09:30&amp;place=new-delhi"><code>/api/kundali-chart?…&amp;chart=D1&amp;style=north</code></a> — the chart as an SVG image (any of the 16 divisional charts or <code>moon</code>; <code>style=north|south</code>)</li>
+      <li><a href="/api/kundali-report?dob=1996-08-15&amp;tob=09:30&amp;place=new-delhi"><code>/api/kundali-report?…&amp;name=…</code></a> — a printable HTML kuṇḍalī report</li>
+      <li><a href="/api/guna-milan?groomDob=1996-08-15&amp;groomTob=09:30&amp;groomPlace=new-delhi&amp;brideDob=1998-12-03&amp;brideTob=19:50&amp;bridePlace=mumbai"><code>/api/guna-milan?groomDob=…&amp;groomPlace=…&amp;brideDob=…&amp;bridePlace=…</code></a> — 36-guṇa horoscope matching</li>
       <li><a href="/api/calendar.ics?place=calgary-ab"><code>/api/calendar.ics?place=calgary-ab</code></a> — subscribable iCalendar feed (add it to Google/Apple Calendar)</li>
       <li><a href="/api/places?q=austin"><code>/api/places?q=austin</code></a> — search the supported cities</li>
       <li><a href="/api"><code>/api</code></a> — machine-readable usage &amp; example places</li>

@@ -228,7 +228,7 @@ GET /api/eclipses?year=2026&place=calgary             → grahaṇas (eclipses)
 GET /api/kundali?dob=1996-08-15&tob=09:30&place=calgary → janma-kundali + full analysis
                                                         (&vargas=all&dashaLevels=3&transitAt=YYYY-MM-DD
                                                          &timeline=life|YYYY-YYYY&varshaYear=YYYY)
-GET /api/kundali-chart?dob=…&tob=…&place=…&chart=D1|D9|moon&style=north|south → the chart as SVG
+GET /api/kundali-chart?dob=…&tob=…&place=…&chart=D1…D60|moon&style=north|south → any divisional chart as SVG
 GET /api/kundali-report?dob=…&tob=…&place=…&name=… → printable HTML janma-kundali report
 GET /api/guna-milan?groomDob=…&groomPlace=…&brideDob=…&bridePlace=… → 36-guna matching
 GET /api/calendar.ics?place=calgary                  → subscribable iCalendar feed
