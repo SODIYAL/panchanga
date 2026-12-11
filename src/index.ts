@@ -138,8 +138,40 @@ export {
   type AntardashaPeriod,
   type VimshottariOptions,
 } from "./dashas.js";
-export { gunaMilan, type GunaMilanResult, type KootaScore } from "./kootas.js";
+export { gunaMilan, janmaProfile, type GunaMilanResult, type KootaScore, type JanmaProfile } from "./kootas.js";
 export { mangalDosha, kalaSarpa, type MangalDosha, type KalaSarpa } from "./doshas.js";
+
+// ── Jyotiṣa: full-kuṇḍalī analysis ──────────────────────────────────────────
+export {
+  RASHI_LORDS,
+  rashiLord,
+  EXALTATION,
+  MOOLATRIKONA,
+  OWN_SIGNS,
+  NATURAL_RELATIONSHIP,
+  debilitationRashi,
+  temporalRelationship,
+  compoundRelationship,
+  dignityOf,
+  relationshipTable,
+  combustionOrb,
+  combustionOf,
+  planetaryWars,
+  type Dignity,
+  type DignityInfo,
+  type CompoundRelationship,
+  type RelationshipRow,
+  type Combustion,
+  type PlanetaryWar,
+  type SevenGraha,
+} from "./dignities.js";
+export { aspectHouses, aspectedRashis, rashiDrishti, grahaAspects, grahaRashiAspects, type AspectOptions, type GrahaAspect } from "./aspects.js";
+export { siderealMidheaven, bhavaChalit, bhavaTable, type BhavaChalit, type ChalitBhava, type BhavaRow } from "./bhavas.js";
+export { ashtakavarga, BAV_TABLE, BAV_TOTALS, SAV_TOTAL, type Ashtakavarga, type Bhinnashtakavarga } from "./ashtakavarga.js";
+export { detectYogas, nodeConjunctionDoshas, type Yoga, type YogaCategory, type DoshaFlag } from "./yogas.js";
+export { charaKarakas, KARAKA_NAMES_7, KARAKA_NAMES_8, type CharaKaraka } from "./karakas.js";
+export { transits, sadeSati, runningDasha, type Transits, type TransitGraha, type SadeSati, type RunningDasha } from "./transits.js";
+export { kundaliAnalysis, type KundaliAnalysis, type GrahaAnalysis, type AnalysisOptions } from "./analysis.js";
 
 // ── Observance-rule grammar (the keystone) ──────────────────────────────────
 export type {

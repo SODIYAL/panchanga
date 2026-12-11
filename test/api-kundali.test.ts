@@ -182,3 +182,54 @@ describe("api /kundali — vargas & dashaLevels", () => {
     expect(call({ ...base, dashaLevels: "4" }).status).toBe(400);
   });
 });
+
+describe("api /kundali — analysis & transits", () => {
+  it("includes the full analysis by default", () => {
+    const b = call({ dob: "2026-01-23", tob: "09:30", place: "new-delhi" }).body as any;
+    expect(b.analysis.reference).toBe("lagna");
+    expect(b.analysis.ashtakavarga.sarva.total).toBe(337);
+    expect(b.analysis.bhavaChalit.bhavas).toHaveLength(12);
+    expect(b.analysis.bhavas[0].rashiName).toBe("Kumbha");
+    expect(b.analysis.bhavas[0].lord).toBe("Saturn");
+    expect(Array.isArray(b.analysis.yogas)).toBe(true);
+    expect(b.analysis.charaKarakas).toHaveLength(8);
+    expect(b.transits).toBeUndefined();
+    expect(b.input.nodeAspects).toBe("none");
+  });
+
+  it("Moon-chart mode: analysis from the Moon, lagna-only parts null", () => {
+    const b = call({ dob: "2026-01-23", place: "new-delhi" }).body as any;
+    expect(b.analysis.reference).toBe("moon");
+    expect(b.analysis.ashtakavarga).toBeNull();
+    expect(b.analysis.bhavaChalit).toBeNull();
+  });
+
+  it("transitAt adds gochara, Sade Sati and the running dasha", () => {
+    const b = call({ dob: "2026-01-23", tob: "09:30", place: "new-delhi", transitAt: "2026-12-11", dashaLevels: "3" }).body as any;
+    expect(b.transits.grahas).toHaveLength(9);
+    // Saturn is in Mīna through 2027; the natal Moon here is in Mīna too.
+    expect(b.transits.sadeSati).toMatchObject({ active: true, phase: 2 });
+    expect(b.transits.dasha.maha.lord).toBe("Jupiter");
+    expect(b.transits.dasha.pratyantar).not.toBeNull();
+    expect(b.input.transitAt).toBe("2026-12-11");
+  });
+
+  it("karakas=7 and nodeAspects=5-7-9 flow through", () => {
+    const b = call({ dob: "2026-01-23", tob: "09:30", place: "new-delhi", karakas: "7", nodeAspects: "5-7-9" }).body as any;
+    expect(b.analysis.charaKarakas).toHaveLength(7);
+    expect(b.analysis.grahas.find((g: any) => g.graha === "Rahu").aspectsHouses).toHaveLength(3);
+  });
+
+  it("rejects bad analysis parameters", () => {
+    expect(call({ dob: "2026-01-23", place: "new-delhi", nodeAspects: "all" }).status).toBe(400);
+    expect(call({ dob: "2026-01-23", place: "new-delhi", karakas: "9" }).status).toBe(400);
+    expect(call({ dob: "2026-01-23", place: "new-delhi", transitAt: "2026-13-01" }).status).toBe(400);
+    expect(call({ dob: "2026-01-23", place: "new-delhi", transitTime: "10:00" }).status).toBe(400);
+    // Transit errors name the transit parameters, not the birth ones.
+    const badTime = call({ dob: "2026-01-23", place: "new-delhi", transitAt: "2026-12-11", transitTime: "25:00" });
+    expect(badTime.status).toBe(400);
+    expect(JSON.stringify(badTime.body)).toMatch(/invalid transitTime/);
+    const badDate = call({ dob: "2026-01-23", place: "new-delhi", transitAt: "11-12-2026" });
+    expect(JSON.stringify(badDate.body)).toMatch(/transit date/);
+  });
+});

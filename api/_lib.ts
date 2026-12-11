@@ -36,6 +36,8 @@ import {
   janmaFacts,
   gunaMilan,
   mangalDosha,
+  kundaliAnalysis,
+  transits,
 } from "../api-engine/index.js";
 import { PLACES } from "./places.generated.js";
 
@@ -260,7 +262,7 @@ const USAGE = {
       "?year=YYYY (default current) & (place=<slug> | lat&lng&tz) & sampradaya=smarta|vaishnava (Ekādaśī convention, default smarta) & detail=full (adds instants, rule, notes)",
     "GET /api/eclipses": "?year=YYYY (default current) & (place=<slug> | lat&lng&tz)",
     "GET /api/kundali":
-      "?dob=YYYY-MM-DD & tob=HH:MM (local birth time; omit if unknown → Moon-chart) & (place=<slug> | lat&lng&tz) & node=mean|true (default mean) & vargas=all|D3,D10,… (BPHS shodashavarga divisional charts) & dashaLevels=2|3 (3 adds pratyantardashas) — janma-kundali: grahas, lagna+window, bhavas, navamsa+vargottama, Vimshottari dasha",
+      "?dob=YYYY-MM-DD & tob=HH:MM (local birth time; omit if unknown → Moon-chart) & (place=<slug> | lat&lng&tz) & node=mean|true (default mean) & vargas=all|D3,D10,… (BPHS shodashavarga divisional charts) & dashaLevels=2|3 (3 adds pratyantardashas) & nodeAspects=none|5-7-9 (default none, BPHS) & karakas=8|7 (chara-karaka scheme, default 8) & transitAt=YYYY-MM-DD (+ transitTime=HH:MM, local; adds gochara, Sade Sati and the running dasha) — janma-kundali: grahas, lagna+window, bhavas, navamsa+vargottama, Vimshottari dasha; plus `analysis`: dignities, combustion, aspects, house table, bhava chalit (Sripati), ashtakavarga, yogas, doshas, chara karakas, birth profile",
     "GET /api/guna-milan":
       "?groomDob=YYYY-MM-DD & groomTob=HH:MM (optional) & (groomPlace | groomLat&groomLng&groomTz) & brideDob & brideTob & (bridePlace | …) — ashtakoota (36-guna) matching with the per-koota breakdown, dosha/parihara evaluation, and (when both birth times are given) the Mangal-dosha comparison",
     "GET /api/calendar.ics":
@@ -294,8 +296,9 @@ function resolveBirth(
   tz: string,
   label: string,
 ): { birth: Date; timeKnown: boolean } {
+  const transit = label === "transitAt";
   if (!dob || !/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
-    throw new ApiError(400, `invalid or missing ${label} "${dob ?? ""}"; expected YYYY-MM-DD (local birth date).`);
+    throw new ApiError(400, `invalid or missing ${label} "${dob ?? ""}"; expected YYYY-MM-DD (local ${transit ? "transit" : "birth"} date).`);
   }
   const [y, m, d] = dob.split("-").map(Number);
   const check = new Date(Date.UTC(y, m - 1, d));
@@ -306,7 +309,12 @@ function resolveBirth(
     throw new ApiError(400, `${label} year ${y} is outside the validated 1900–2200 range.`);
   }
   if (tob !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(tob)) {
-    throw new ApiError(400, `invalid ${label.replace("Dob", "Tob").replace("dob", "tob")} "${tob}"; expected HH:MM (24h), or omit if unknown.`);
+    throw new ApiError(
+      400,
+      transit
+        ? `invalid transitTime "${tob}"; expected HH:MM (24h, local), or omit for local noon.`
+        : `invalid ${label.replace("Dob", "Tob").replace("dob", "tob")} "${tob}"; expected HH:MM (24h), or omit if unknown.`,
+    );
   }
   const [hh, mm] = (tob ?? "12:00").split(":").map(Number);
   return { birth: localCivilTimeToUTC(y, m, d, hh, mm, tz), timeKnown: tob !== undefined };
@@ -519,17 +527,54 @@ export function handle(path: string, query: Query, now: { today: string; year: n
           throw new ApiError(400, `invalid dashaLevels "${levelsRaw}"; expected 2 (maha+antar) or 3 (+pratyantar).`);
         }
         const dashaLevels = levelsRaw === "3" ? 3 : 2;
+        const nodeAspects = (first(query, "nodeAspects") ?? "none").toLowerCase();
+        if (nodeAspects !== "none" && nodeAspects !== "5-7-9") {
+          throw new ApiError(400, `invalid nodeAspects "${nodeAspects}"; expected "none" (BPHS default) or "5-7-9".`);
+        }
+        const karakasRaw = first(query, "karakas") ?? "8";
+        if (karakasRaw !== "7" && karakasRaw !== "8") {
+          throw new ApiError(400, `invalid karakas "${karakasRaw}"; expected 8 (BPHS, with Rahu) or 7.`);
+        }
         const { birth, timeKnown } = resolveBirth(dob, tob, loc.timeZone, "dob");
+        const transitAtRaw = first(query, "transitAt");
+        const transitTime = first(query, "transitTime");
+        if (transitTime !== undefined && transitAtRaw === undefined) {
+          throw new ApiError(400, "transitTime needs transitAt (YYYY-MM-DD).");
+        }
+        const transitAt = transitAtRaw === undefined
+          ? undefined
+          : resolveBirth(transitAtRaw, transitTime, loc.timeZone, "transitAt").birth;
         const chartOpts = { node: nodeRaw, vargas, dashaLevels } as Parameters<typeof kundali>[2];
         try {
           const chart = timeKnown
             ? kundali(birth, loc, chartOpts)
             : moonKundali(birth, loc, chartOpts);
+          const analysis = kundaliAnalysis(chart, {
+            nodeAspects: nodeAspects as "none" | "5-7-9",
+            karakaScheme: karakasRaw === "7" ? 7 : 8,
+          });
+          const gochara = transitAt
+            ? transits(
+                transitAt,
+                {
+                  chandraLagna: chart.chandraLagna,
+                  lagnaRashi: "lagna" in chart ? chart.lagna.rashi : undefined,
+                  dasha: chart.dasha,
+                },
+                { node: nodeRaw as "mean" | "true" },
+              )
+            : undefined;
           return {
             status: 200,
             body: {
-              input: { dob, tob: tob ?? null, timeUnknown: !timeKnown, location: loc, node: nodeRaw },
+              input: {
+                dob, tob: tob ?? null, timeUnknown: !timeKnown, location: loc, node: nodeRaw,
+                nodeAspects, karakas: Number(karakasRaw),
+                ...(transitAt ? { transitAt: transitAtRaw, transitTime: transitTime ?? null } : {}),
+              },
               kundali: chart,
+              analysis,
+              ...(gochara ? { transits: gochara } : {}),
               note: !timeKnown
                 ? "birth time unknown: Moon-chart mode (bhavas from chandra lagna; no lagna-dependent outputs). Positions computed for local noon; the Moon moves ~13°/day, so janma nakshatra may be uncertain on nakshatra-transition days."
                 : undefined,

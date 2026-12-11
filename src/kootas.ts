@@ -324,3 +324,36 @@ export function gunaMilan(groom: MilanParty, bride: MilanParty): GunaMilanResult
       "consult your family's ācārya/jyotiṣī before any decision.",
   };
 }
+
+// ───────────────────────────────────────────────────────────────────────────
+// Janma profile (the single-chart "avakahaḍā" facts the kūṭas are built on)
+// ───────────────────────────────────────────────────────────────────────────
+
+/** Tattva (element) by rāśi: fire, earth, air, water in rotation from Meṣa. */
+const TATTVA_BY_RASHI = ["Agni", "Prithvi", "Vayu", "Jala"] as const;
+
+export interface JanmaProfile {
+  varna: Varna;
+  vashya: Vashya;
+  yoni: Yoni;
+  gana: Gana;
+  nadi: Nadi;
+  tattva: (typeof TATTVA_BY_RASHI)[number];
+  rashiLord: Lord;
+}
+
+/**
+ * The Moon-derived classifications of one birth — the same tables guṇa
+ * milan scores, read for a single chart (the kuṇḍalī's birth-profile panel).
+ */
+export function janmaProfile(p: MilanParty): JanmaProfile {
+  return {
+    varna: VARNA_BY_RASHI[p.janmaRashi],
+    vashya: vashyaOf(p.moon.longitude),
+    yoni: YONI_BY_NAKSHATRA[p.janmaNakshatra],
+    gana: GANA_BY_NAKSHATRA[p.janmaNakshatra],
+    nadi: NADI_BY_NAKSHATRA[p.janmaNakshatra],
+    tattva: TATTVA_BY_RASHI[p.janmaRashi % 4],
+    rashiLord: RASHI_LORD[p.janmaRashi],
+  };
+}

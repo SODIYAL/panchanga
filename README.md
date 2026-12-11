@@ -161,7 +161,7 @@ siderealSunRashi(t); // sidereal rāśi index of the Sun: 0 = Mesha … 11 = Mī
 ### Cast a janma-kuṇḍalī / match horoscopes
 
 ```ts
-import { kundali, gunaMilan, janmaFacts, localCivilTimeToUTC } from "panchanga";
+import { kundali, kundaliAnalysis, transits, gunaMilan, janmaFacts, localCivilTimeToUTC } from "panchanga";
 
 const birth = localCivilTimeToUTC(1996, 8, 15, 9, 30, "Asia/Kolkata"); // local wall clock → UTC
 const chart = kundali(birth, newDelhi, { vargas: "all", dashaLevels: 3 });
@@ -170,6 +170,20 @@ console.log(chart.lagna.rashiName, chart.lagna.window); // lagna + its ~2 h vali
 console.log(chart.janma.janmaNakshatraName);            // janma nakṣatra
 console.log(chart.grahas[1].vargas?.D9);                // Moon's navāṁśa (any of 16 vargas)
 console.log(chart.dasha[0].lord, chart.dasha[0].years); // Vimśottarī balance mahādaśā
+
+// Everything else a full kuṇḍalī presents, from the same chart:
+const a = kundaliAnalysis(chart);
+a.grahas;        // per graha: dignity, combustion, houses ruled, aspects, chalit bhāva
+a.bhavas;        // 12 houses: rāśi, lord, lord's house, occupants, aspecting grahas
+a.bhavaChalit;   // Śrīpati madhyas & sandhis (Swiss-Ephemeris-validated)
+a.ashtakavarga;  // Bhinnāṣṭakavarga for 7 grahas + Sarvāṣṭakavarga
+a.yogas;         // Mahāpuruṣa, Gaja-kesarī, Candra/Sūrya, Rāja, Dhana, Viparīta, Parivartana, Nīca-bhaṅga
+a.doshas;        // Mangal, Kāla-sarpa, Grahaṇa, Guru-Cāṇḍāla
+a.charaKarakas;  // Jaimini Ātmakāraka … Dārakāraka
+a.profile;       // varṇa, vaśya, yoni, gaṇa, nāḍī, tattva
+
+// Gocara against the natal chart: positions, Sāḍe-sātī, running daśā
+const now = transits(new Date(), { chandraLagna: chart.chandraLagna, lagnaRashi: chart.lagna.rashi, dasha: chart.dasha });
 
 const groom = janmaFacts(birth, newDelhi);
 const bride = janmaFacts(localCivilTimeToUTC(1998, 12, 3, 19, 50, "Asia/Kolkata"), newDelhi);
@@ -188,7 +202,8 @@ engine is deterministic, so responses cache hard at the edge).
 GET /api/panchanga?date=YYYY-MM-DD&place=calgary      → the day's pañcāṅga
 GET /api/festivals?year=2026&place=calgary            → the year's festival dates
 GET /api/eclipses?year=2026&place=calgary             → grahaṇas (eclipses)
-GET /api/kundali?dob=1996-08-15&tob=09:30&place=calgary → janma-kundali (birth chart)
+GET /api/kundali?dob=1996-08-15&tob=09:30&place=calgary → janma-kundali + full analysis
+                                                        (&vargas=all&dashaLevels=3&transitAt=YYYY-MM-DD)
 GET /api/guna-milan?groomDob=…&groomPlace=…&brideDob=…&bridePlace=… → 36-guna matching
 GET /api/calendar.ics?place=calgary                  → subscribable iCalendar feed
 GET /api/places?q=austin                             → search the supported cities
