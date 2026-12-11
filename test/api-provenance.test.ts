@@ -90,6 +90,18 @@ describe("api /calendar.ics provenance", () => {
     expect(diwali!).toContain("Tithi:");
   });
 
+  it("labels Alberta/BC tithi times by their 2026 permanent-time legal names and offsets", () => {
+    const gita = (place: string) =>
+      (call("/api/calendar", { place, year: "2026", set: "core" }).body as string)
+        .replace(/\r\n[ \t]/g, "")
+        .split("BEGIN:VEVENT")
+        .find((e) => e.includes("SUMMARY:Gita Jayanti"))!;
+    // Shukla Ekadashi: 2026-12-19T16:39:54Z – 2026-12-20T14:45:06Z
+    expect(gita("calgary")).toContain("Tithi: Dec 19\\, 10:39 – Dec 20\\, 08:45 (Alberta Time)");
+    expect(gita("vancouver")).toContain("Tithi: Dec 19\\, 09:39 – Dec 20\\, 07:45 (Pacific Time)");
+    expect(gita("toronto")).toContain("(America/Toronto)");
+  });
+
   it("sampradaya=vaishnava flows through to the all-set feed", () => {
     const r = call("/api/calendar", {
       place: "new-delhi",
