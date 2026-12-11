@@ -386,10 +386,35 @@ function describeObservance(rule: FestivalRule): string {
   }
 }
 
+/**
+ * 2026 Canadian permanent-time laws that Intl/ICU data lags behind (IANA tzdb
+ * 2026e `northamerica`): BC moved to permanent UTC−7 ("Pacific Time") on
+ * 2026-03-09, Alberta to permanent UTC−6 ("Alberta Time", Official Time Act
+ * RSA c. O-5.7) on 2026-06-18. From those instants, ICS times are formatted at
+ * the fixed offset (Etc/GMT sign is inverted), so a serverless runtime with
+ * stale tzdata can't print the old MST/PST time, and labelled by legal name.
+ */
+const PERMANENT_TIME: Record<string, { from: number; fixedZone: string; label: string }> = {
+  "America/Vancouver": { from: Date.parse("2026-03-09T07:00:00Z"), fixedZone: "Etc/GMT+7", label: "Pacific Time" },
+  "America/Edmonton": { from: Date.parse("2026-06-18T06:00:00Z"), fixedZone: "Etc/GMT+6", label: "Alberta Time" },
+};
+
+/** @internal The zone to format `iso` in: a fixed offset once a permanent-time law applies. */
+export function displayZone(iso: string, timeZone: string): string {
+  const p = PERMANENT_TIME[timeZone];
+  return p && Date.parse(iso) >= p.from ? p.fixedZone : timeZone;
+}
+
+/** @internal Zone label for `iso`: the legal name where a permanent-time law applies, else the IANA id. */
+export function zoneLabel(iso: string, timeZone: string): string {
+  const p = PERMANENT_TIME[timeZone];
+  return p && Date.parse(iso) >= p.from ? p.label : timeZone;
+}
+
 /** "Nov 20, 07:16" in the location's own timezone. */
 function fmtLocal(iso: string, timeZone: string): string {
   return new Intl.DateTimeFormat("en-US", {
-    timeZone,
+    timeZone: displayZone(iso, timeZone),
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -402,11 +427,15 @@ function fmtLocal(iso: string, timeZone: string): string {
 function eventDescription(rule: FestivalRule, r: FestivalResult, tz: string): string {
   const parts = [describeObservance(rule)];
   if (r.instants.tithiStart && r.instants.tithiEnd) {
-    parts.push(`Tithi: ${fmtLocal(r.instants.tithiStart, tz)} – ${fmtLocal(r.instants.tithiEnd, tz)} (${tz})`);
+    parts.push(
+      `Tithi: ${fmtLocal(r.instants.tithiStart, tz)} – ${fmtLocal(r.instants.tithiEnd, tz)} (${zoneLabel(r.instants.tithiEnd, tz)})`,
+    );
   } else if (r.instants.ingress) {
-    parts.push(`Ingress: ${fmtLocal(r.instants.ingress, tz)} (${tz})`);
+    parts.push(`Ingress: ${fmtLocal(r.instants.ingress, tz)} (${zoneLabel(r.instants.ingress, tz)})`);
   }
-  if (r.instants.moonrise) parts.push(`Moonrise: ${fmtLocal(r.instants.moonrise, tz)} (${tz})`);
+  if (r.instants.moonrise) {
+    parts.push(`Moonrise: ${fmtLocal(r.instants.moonrise, tz)} (${zoneLabel(r.instants.moonrise, tz)})`);
+  }
   parts.push("Computed astronomically (drik) — verify with your local authority before ritual use.");
   return parts.join("\n");
 }
