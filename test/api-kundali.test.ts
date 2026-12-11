@@ -309,7 +309,15 @@ describe("api /kundali-chart and /kundali-report", () => {
     expect(String(chart({ chart: "D9" }).body)).toContain("D9");
     expect(String(chart({ chart: "moon" }).body)).toContain("Moon");
     expect(chart({ style: "east" }).status).toBe(400);
-    expect(chart({ chart: "D60" }).status).toBe(400);
+    // Every one of the sixteen divisional charts can be drawn.
+    for (const v of ["D1", "D2", "D3", "D4", "D7", "D9", "D10", "D12", "D16", "D20", "D24", "D27", "D30", "D40", "D45", "D60"]) {
+      const c = chart({ chart: v });
+      expect(c.status).toBe(200);
+      expect(String(c.body)).toContain(`(${v})`);
+    }
+    // D2 (horā) only ever uses Karka and Siṁha: in the North layout the lagna number is 4 or 5.
+    expect(String(chart({ chart: "d2" }).body)).toMatch(/class="kc-ref"[^>]*>[45]</);
+    expect(chart({ chart: "D5" }).status).toBe(400);
     // Without a birth time only the Moon chart can be drawn.
     const noTime = handle("/api/kundali-chart", { dob: "1990-06-15", place: "new-delhi" }, NOW);
     expect(noTime.status).toBe(200);

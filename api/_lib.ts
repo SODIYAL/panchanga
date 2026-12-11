@@ -44,6 +44,8 @@ import {
   chartSvg,
   grahaOccupants,
   kundaliReportHtml,
+  vargaRashi,
+  VARGA_NAMES,
 } from "../api-engine/index.js";
 import { PLACES } from "./places.generated.js";
 
@@ -270,7 +272,7 @@ const USAGE = {
     "GET /api/kundali":
       "?dob=YYYY-MM-DD & tob=HH:MM (local birth time; omit if unknown → Moon-chart) & (place=<slug> | lat&lng&tz) & node=mean|true (default mean) & vargas=all|D3,D10,… (BPHS shodashavarga divisional charts) & dashaLevels=2|3 (3 adds pratyantardashas) & nodeAspects=none|5-7-9 (default none, BPHS) & karakas=8|7 (chara-karaka scheme, default 8) & transitAt=YYYY-MM-DD (+ transitTime=HH:MM, local; adds gochara, Sade Sati and the running dasha) — janma-kundali: grahas, lagna+window, bhavas, navamsa+vargottama, Vimshottari dasha; plus `analysis`: dignities, combustion, aspects, house table, bhava chalit (Sripati), ashtakavarga (+ shodhana and pindas), yogas (incl. Nabhasa), doshas, chara karakas, birth profile, strength (Shadbala, Bhava bala, Vimshopaka), avasthas, upagrahas, special lagnas, arudha padas, karakamsha, Yogini and Jaimini Chara dasha. Optional: timeline=life|YYYY-YYYY (dated Saturn/Jupiter/Rahu sign changes, Sade Sati and dhaiya periods) & varshaYear=YYYY (Tajika annual chart: varsha-pravesha, Muntha, the five office-bearers; needs tob). transitAt also returns the five Vimshottari levels (maha…prana) running then",
     "GET /api/kundali-chart":
-      "same birth parameters as /api/kundali & chart=D1|D9|moon (default D1, or moon when tob is omitted) & style=north|south (default north) — the chart as an SVG image",
+      "same birth parameters as /api/kundali & chart=D1|D2|D3|D4|D7|D9|D10|D12|D16|D20|D24|D27|D30|D40|D45|D60|moon (any of the sixteen divisional charts; default D1, or moon when tob is omitted) & style=north|south (default north) — the chart as an SVG image",
     "GET /api/kundali-report":
       "same birth parameters as /api/kundali & name=<text> (optional heading) & style=north|south & timeline=life|YYYY-YYYY (default life) — a printable HTML janma-kundali report: charts, positions, houses, dashas, strengths, ashtakavarga, yogas and doshas, sensitive points, transit timeline. Calculation only, no interpretive text",
     "GET /api/guna-milan":
@@ -687,13 +689,18 @@ export function handle(path: string, query: Query, now: { today: string; year: n
         let svg: string;
         if (which === "moon") {
           svg = chartSvg({ style, referenceRashi: r.chart.chandraLagna, occupants: grahaOccupants(r.chart.grahas), title: "Chandra (Moon) chart", referenceLabel: "Moon" });
-        } else if (which === "d1" || which === "d9") {
-          if (!lagna) throw new ApiError(400, `chart=${which.toUpperCase()} needs a birth time (tob); use chart=moon for a time-unknown birth.`);
-          svg = which === "d1"
-            ? chartSvg({ style, referenceRashi: lagna.rashi, occupants: grahaOccupants(r.chart.grahas), title: "Rāśi (D1)" })
-            : chartSvg({ style, referenceRashi: lagna.navamsa, occupants: grahaOccupants(r.chart.grahas, (g) => r.chart.grahas.find((x) => x.graha === g.graha)!.navamsa), title: "Navāṁśa (D9)" });
+        } else if ((SHODASHAVARGA as readonly string[]).includes(which.toUpperCase())) {
+          // Any of the sixteen divisional charts: every graha and the lagna placed by that varga's rule.
+          const varga = which.toUpperCase() as (typeof SHODASHAVARGA)[number];
+          if (!lagna) throw new ApiError(400, `chart=${varga} needs a birth time (tob); use chart=moon for a time-unknown birth.`);
+          svg = chartSvg({
+            style,
+            referenceRashi: vargaRashi(lagna.longitude, varga),
+            occupants: grahaOccupants(r.chart.grahas, (g) => vargaRashi(r.chart.grahas.find((x) => x.graha === g.graha)!.longitude, varga)),
+            title: `${VARGA_NAMES[varga]} (${varga})`,
+          });
         } else {
-          throw new ApiError(400, `invalid chart "${which}"; expected D1, D9 or moon.`);
+          throw new ApiError(400, `invalid chart "${which}"; expected one of ${SHODASHAVARGA.join(", ")} or moon.`);
         }
         return { status: 200, body: svg, contentType: "image/svg+xml; charset=utf-8", cacheSeconds: 31_536_000 };
       }
