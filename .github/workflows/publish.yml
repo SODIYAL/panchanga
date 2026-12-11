@@ -1,16 +1,23 @@
 name: Publish to npm
 
-# Publishes the package whenever you create a GitHub Release. The version that
-# ships is whatever is in package.json — so bump it (e.g. `0.1.0` → `0.1.1`) and
-# commit that before creating the release. npm rejects a re-publish of an
-# existing version, which is the natural guard against duplicate releases.
+# Publishes the package whenever you create a GitHub Release, or when run by
+# hand from the Actions tab ("Run workflow" on main). The version that ships is
+# whatever is in package.json — so bump it (e.g. `0.1.0` → `0.1.1`) and commit
+# that before releasing. npm rejects a re-publish of an existing version, which
+# is the natural guard against duplicate releases.
+#
+# Authentication is npm trusted publishing (OIDC): no NPM_TOKEN secret. On
+# npmjs.com the package's Settings → Trusted Publisher must name GitHub Actions,
+# SODIYAL / panchanga, workflow file `publish.yml`. Provenance is attached
+# automatically. Needs npm CLI ≥ 11.5.1 and Node ≥ 22.14, hence Node 24 here.
 on:
   release:
     types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: read
-  id-token: write # required for npm provenance (supply-chain attestation)
+  id-token: write # required for trusted publishing (OIDC) and provenance
 
 jobs:
   publish:
@@ -21,9 +28,12 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "22"
-          registry-url: "https://registry.npmjs.org" # writes the auth .npmrc
-          cache: npm
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false # never use caching in release builds
+
+      - name: Show npm version (trusted publishing needs ≥ 11.5.1)
+        run: npm --version
 
       - name: Install dependencies
         run: npm ci
@@ -34,6 +44,4 @@ jobs:
           npm test
 
       - name: Publish
-        run: npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --access public
