@@ -173,6 +173,35 @@ export { charaKarakas, KARAKA_NAMES_7, KARAKA_NAMES_8, type CharaKaraka } from "
 export { transits, sadeSati, runningDasha, type Transits, type TransitGraha, type SadeSati, type RunningDasha } from "./transits.js";
 export { kundaliAnalysis, type KundaliAnalysis, type GrahaAnalysis, type AnalysisOptions } from "./analysis.js";
 
+// ── Jyotiṣa: strengths, points, further daśās, timeline, annual chart ───────
+export { dayContext, type DayContext } from "./daycontext.js";
+export {
+  shadbala, bhavaBala, vimshopakaBala, kalaLords, drishtiValue, signNature,
+  SHADBALA_REQUIRED, VIMSHOPAKA_WEIGHTS, WEEKDAY_LORDS, HORA_ORDER,
+  type Shadbala, type ShadbalaResult, type BhavaBala, type Vimshopaka, type KalaLords,
+} from "./strength.js";
+export {
+  upagrahas, aprakashaGrahas, kalavelaStart, mandiInstant, specialLagnas, arudhaOf, arudhaPadas, karakamsha, avasthas,
+  type ChartPoint, type ArudhaPada, type Avastha,
+} from "./points.js";
+export {
+  dashaAt, vimshottariSubperiods, yoginiDasha, yoginiStartIndex, charaDasha, charaDashaYears, isForwardSign,
+  YOGINIS, YOGINI_TOTAL_YEARS, DASHA_LEVEL_NAMES,
+  type DashaSpan, type RunningVimshottari, type YoginiPeriod, type CharaDasha, type CharaDashaPeriod,
+} from "./dashas-extra.js";
+export { nabhasaYogas, additionalYogas, kalaSarpaType, KALA_SARPA_TYPES } from "./yogas-extra.js";
+export {
+  trikonaShodhana, ekadhipatyaShodhana, ashtakavargaShodhana, RASHI_GUNAKARA, GRAHA_GUNAKARA,
+  type ShodhitaAshtakavarga,
+} from "./ashtakavarga.js";
+export {
+  signIngresses, sadeSatiPeriods, lifeTimeline,
+  type SignIngress, type SaturnPeriod, type SadeSatiCycle, type TimelineIngress, type LifeTimeline,
+} from "./transits.js";
+export { varshaphal, varshaPravesha, type Varshaphal } from "./varshaphal.js";
+export { chartSvg, grahaOccupants, GRAHA_ABBREVIATIONS, type ChartStyle, type ChartOccupant, type ChartSvgInput } from "./chart-svg.js";
+export { kundaliReportHtml, type ReportInput } from "./report.js";
+
 // ── Observance-rule grammar (the keystone) ──────────────────────────────────
 export type {
   Kala,

@@ -38,6 +38,12 @@ import {
   mangalDosha,
   kundaliAnalysis,
   transits,
+  dashaAt,
+  lifeTimeline,
+  varshaphal,
+  chartSvg,
+  grahaOccupants,
+  kundaliReportHtml,
 } from "../api-engine/index.js";
 import { PLACES } from "./places.generated.js";
 
@@ -262,7 +268,11 @@ const USAGE = {
       "?year=YYYY (default current) & (place=<slug> | lat&lng&tz) & sampradaya=smarta|vaishnava (Ekādaśī convention, default smarta) & detail=full (adds instants, rule, notes)",
     "GET /api/eclipses": "?year=YYYY (default current) & (place=<slug> | lat&lng&tz)",
     "GET /api/kundali":
-      "?dob=YYYY-MM-DD & tob=HH:MM (local birth time; omit if unknown → Moon-chart) & (place=<slug> | lat&lng&tz) & node=mean|true (default mean) & vargas=all|D3,D10,… (BPHS shodashavarga divisional charts) & dashaLevels=2|3 (3 adds pratyantardashas) & nodeAspects=none|5-7-9 (default none, BPHS) & karakas=8|7 (chara-karaka scheme, default 8) & transitAt=YYYY-MM-DD (+ transitTime=HH:MM, local; adds gochara, Sade Sati and the running dasha) — janma-kundali: grahas, lagna+window, bhavas, navamsa+vargottama, Vimshottari dasha; plus `analysis`: dignities, combustion, aspects, house table, bhava chalit (Sripati), ashtakavarga, yogas, doshas, chara karakas, birth profile",
+      "?dob=YYYY-MM-DD & tob=HH:MM (local birth time; omit if unknown → Moon-chart) & (place=<slug> | lat&lng&tz) & node=mean|true (default mean) & vargas=all|D3,D10,… (BPHS shodashavarga divisional charts) & dashaLevels=2|3 (3 adds pratyantardashas) & nodeAspects=none|5-7-9 (default none, BPHS) & karakas=8|7 (chara-karaka scheme, default 8) & transitAt=YYYY-MM-DD (+ transitTime=HH:MM, local; adds gochara, Sade Sati and the running dasha) — janma-kundali: grahas, lagna+window, bhavas, navamsa+vargottama, Vimshottari dasha; plus `analysis`: dignities, combustion, aspects, house table, bhava chalit (Sripati), ashtakavarga (+ shodhana and pindas), yogas (incl. Nabhasa), doshas, chara karakas, birth profile, strength (Shadbala, Bhava bala, Vimshopaka), avasthas, upagrahas, special lagnas, arudha padas, karakamsha, Yogini and Jaimini Chara dasha. Optional: timeline=life|YYYY-YYYY (dated Saturn/Jupiter/Rahu sign changes, Sade Sati and dhaiya periods) & varshaYear=YYYY (Tajika annual chart: varsha-pravesha, Muntha, the five office-bearers; needs tob). transitAt also returns the five Vimshottari levels (maha…prana) running then",
+    "GET /api/kundali-chart":
+      "same birth parameters as /api/kundali & chart=D1|D9|moon (default D1, or moon when tob is omitted) & style=north|south (default north) — the chart as an SVG image",
+    "GET /api/kundali-report":
+      "same birth parameters as /api/kundali & name=<text> (optional heading) & style=north|south & timeline=life|YYYY-YYYY (default life) — a printable HTML janma-kundali report: charts, positions, houses, dashas, strengths, ashtakavarga, yogas and doshas, sensitive points, transit timeline. Calculation only, no interpretive text",
     "GET /api/guna-milan":
       "?groomDob=YYYY-MM-DD & groomTob=HH:MM (optional) & (groomPlace | groomLat&groomLng&groomTz) & brideDob & brideTob & (bridePlace | …) — ashtakoota (36-guna) matching with the per-koota breakdown, dosha/parihara evaluation, and (when both birth times are given) the Mangal-dosha comparison",
     "GET /api/calendar.ics":
@@ -455,6 +465,157 @@ function buildIcs(
   return lines.map(fold).join("\r\n") + "\r\n";
 }
 
+function resolveChartStyle(query: Query): "north" | "south" {
+  const style = (first(query, "style") ?? "north").toLowerCase();
+  if (style !== "north" && style !== "south") {
+    throw new ApiError(400, `invalid style "${style}"; expected "north" or "south".`);
+  }
+  return style;
+}
+
+/**
+ * Everything the three kundali routes (JSON, chart SVG, printable report)
+ * share: parameter validation, the chart, its analysis and the optional
+ * transit snapshot, lifetime timeline and annual chart.
+ */
+function resolveKundaliRequest(query: Query, opts: { defaultTimeline?: boolean } = {}) {
+  const loc = resolveLocation(query);
+  const dob = first(query, "dob");
+  const tob = first(query, "tob");
+  const nodeRaw = (first(query, "node") ?? "mean").toLowerCase();
+  if (nodeRaw !== "mean" && nodeRaw !== "true") {
+    throw new ApiError(400, `invalid node "${nodeRaw}"; expected "mean" (Parashara-era default) or "true".`);
+  }
+  const node = nodeRaw as "mean" | "true";
+  // Divisional charts: "all" or a comma list of shodashavarga keys.
+  const vargasRaw = first(query, "vargas");
+  let vargas: readonly string[] | "all" | undefined;
+  if (vargasRaw !== undefined) {
+    if (vargasRaw.toLowerCase() === "all") vargas = "all";
+    else {
+      const list = vargasRaw.split(",").map((v) => v.trim().toUpperCase());
+      const bad = list.filter((v) => !(SHODASHAVARGA as readonly string[]).includes(v));
+      if (bad.length > 0) {
+        throw new ApiError(400, `unknown varga(s) "${bad.join(", ")}"; expected a subset of ${SHODASHAVARGA.join(", ")} or "all".`);
+      }
+      vargas = list;
+    }
+  }
+  const levelsRaw = first(query, "dashaLevels");
+  if (levelsRaw !== undefined && levelsRaw !== "2" && levelsRaw !== "3") {
+    throw new ApiError(400, `invalid dashaLevels "${levelsRaw}"; expected 2 (maha+antar) or 3 (+pratyantar).`);
+  }
+  const dashaLevels = levelsRaw === "3" ? 3 : 2;
+  const nodeAspects = (first(query, "nodeAspects") ?? "none").toLowerCase();
+  if (nodeAspects !== "none" && nodeAspects !== "5-7-9") {
+    throw new ApiError(400, `invalid nodeAspects "${nodeAspects}"; expected "none" (BPHS default) or "5-7-9".`);
+  }
+  const karakasRaw = first(query, "karakas") ?? "8";
+  if (karakasRaw !== "7" && karakasRaw !== "8") {
+    throw new ApiError(400, `invalid karakas "${karakasRaw}"; expected 8 (BPHS, with Rahu) or 7.`);
+  }
+  const { birth, timeKnown } = resolveBirth(dob, tob, loc.timeZone, "dob");
+  const birthYear = Number(dob!.slice(0, 4));
+  const transitAtRaw = first(query, "transitAt");
+  const transitTime = first(query, "transitTime");
+  if (transitTime !== undefined && transitAtRaw === undefined) {
+    throw new ApiError(400, "transitTime needs transitAt (YYYY-MM-DD).");
+  }
+  const transitAt = transitAtRaw === undefined
+    ? undefined
+    : resolveBirth(transitAtRaw, transitTime, loc.timeZone, "transitAt").birth;
+
+  // timeline=life (birth → +100 years) or YYYY-YYYY (inclusive calendar years, ≤ 120).
+  const timelineRaw = (first(query, "timeline") ?? (opts.defaultTimeline ? "life" : undefined))?.toLowerCase();
+  let span: { from: Date; to: Date } | undefined;
+  if (timelineRaw !== undefined) {
+    if (timelineRaw === "life") {
+      span = { from: birth, to: new Date(birth.getTime() + 100 * 365.25 * 86_400_000) };
+    } else {
+      const m = /^(\d{4})-(\d{4})$/.exec(timelineRaw);
+      const y0 = m ? Number(m[1]) : NaN;
+      const y1 = m ? Number(m[2]) : NaN;
+      if (!m || y1 < y0 || y1 - y0 > 120 || y0 < 1900 || y1 > 2200) {
+        throw new ApiError(400, `invalid timeline "${timelineRaw}"; expected "life" or YYYY-YYYY (at most 120 years, within 1900–2200).`);
+      }
+      span = { from: new Date(Date.UTC(y0, 0, 1)), to: new Date(Date.UTC(y1 + 1, 0, 1)) };
+    }
+  }
+
+  // varshaYear=YYYY — the annual chart whose varsha-pravesha falls in that calendar year.
+  const varshaRaw = first(query, "varshaYear");
+  let completedYears: number | undefined;
+  if (varshaRaw !== undefined) {
+    const y = /^\d{4}$/.test(varshaRaw) ? Number(varshaRaw) : NaN;
+    if (!(y >= birthYear && y - birthYear <= 120)) {
+      throw new ApiError(400, `invalid varshaYear "${varshaRaw}"; expected a year from ${birthYear} to ${birthYear + 120}.`);
+    }
+    if (!timeKnown) throw new ApiError(400, "varshaYear needs a birth time (tob): the annual chart starts from the natal lagna.");
+    completedYears = y - birthYear;
+  }
+
+  const chartOpts = { node, vargas, dashaLevels } as Parameters<typeof kundali>[2];
+  try {
+    const chart = timeKnown ? kundali(birth, loc, chartOpts) : moonKundali(birth, loc, chartOpts);
+    const analysis = kundaliAnalysis(chart, {
+      nodeAspects: nodeAspects as "none" | "5-7-9",
+      karakaScheme: karakasRaw === "7" ? 7 : 8,
+    });
+    const lagnaRashi = "lagna" in chart ? chart.lagna.rashi : undefined;
+    const gochara = transitAt
+      ? {
+          ...transits(transitAt, { chandraLagna: chart.chandraLagna, lagnaRashi, dasha: chart.dasha }, { node }),
+          // The five Vimshottari levels running at that instant (maha … prana).
+          dashaLevels: dashaAt(chart.janma, transitAt),
+        }
+      : undefined;
+    const av = analysis.ashtakavarga;
+    const timeline = span
+      ? lifeTimeline(
+          {
+            chandraLagna: chart.chandraLagna,
+            lagnaRashi,
+            ashtakavarga: av
+              ? {
+                  saturn: av.bhinna.find((b) => b.graha === "Saturn")!.byRashi,
+                  jupiter: av.bhinna.find((b) => b.graha === "Jupiter")!.byRashi,
+                  sarva: av.sarva.byRashi,
+                }
+              : undefined,
+          },
+          span.from,
+          span.to,
+          { node },
+        )
+      : undefined;
+    const annual = completedYears !== undefined && "lagna" in chart
+      ? (() => {
+          const v = varshaphal(chart, completedYears, { node });
+          return { ...v, analysis: kundaliAnalysis(v.chart, { nodeAspects: nodeAspects as "none" | "5-7-9", karakaScheme: karakasRaw === "7" ? 7 : 8 }) };
+        })()
+      : undefined;
+    return {
+      loc,
+      timeKnown,
+      chart,
+      analysis,
+      transits: gochara,
+      timeline,
+      varshaphal: annual,
+      input: {
+        dob, tob: tob ?? null, timeUnknown: !timeKnown, location: loc, node,
+        nodeAspects, karakas: Number(karakasRaw),
+        ...(transitAt ? { transitAt: transitAtRaw, transitTime: transitTime ?? null } : {}),
+        ...(timelineRaw !== undefined ? { timeline: timelineRaw } : {}),
+        ...(varshaRaw !== undefined ? { varshaYear: Number(varshaRaw) } : {}),
+      },
+    };
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    throw new ApiError(400, (e as Error).message); // e.g. polar-latitude lagna
+  }
+}
+
 /**
  * Resolve a request to a JSON response. `now` (a `{ today, year }` pair) is
  * injected so the function stays pure/testable — adapters pass the real clock.
@@ -501,89 +662,53 @@ export function handle(path: string, query: Query, now: { today: string; year: n
         };
       }
       case "kundali": {
-        const loc = resolveLocation(query);
-        const dob = first(query, "dob");
-        const tob = first(query, "tob");
-        const nodeRaw = (first(query, "node") ?? "mean").toLowerCase();
-        if (nodeRaw !== "mean" && nodeRaw !== "true") {
-          throw new ApiError(400, `invalid node "${nodeRaw}"; expected "mean" (Parashara-era default) or "true".`);
+        const r = resolveKundaliRequest(query);
+        return {
+          status: 200,
+          body: {
+            input: r.input,
+            kundali: r.chart,
+            analysis: r.analysis,
+            ...(r.transits ? { transits: r.transits } : {}),
+            ...(r.timeline ? { timeline: r.timeline } : {}),
+            ...(r.varshaphal ? { varshaphal: r.varshaphal } : {}),
+            note: !r.timeKnown
+              ? "birth time unknown: Moon-chart mode (bhavas from chandra lagna; no lagna-dependent outputs). Positions computed for local noon; the Moon moves ~13°/day, so janma nakshatra may be uncertain on nakshatra-transition days."
+              : undefined,
+          },
+          cacheSeconds: 31_536_000, // a birth chart is immutable
+        };
+      }
+      case "kundali-chart": {
+        const r = resolveKundaliRequest(query);
+        const style = resolveChartStyle(query);
+        const which = (first(query, "chart") ?? (r.timeKnown ? "D1" : "moon")).toLowerCase();
+        const lagna = "lagna" in r.chart ? r.chart.lagna : undefined;
+        let svg: string;
+        if (which === "moon") {
+          svg = chartSvg({ style, referenceRashi: r.chart.chandraLagna, occupants: grahaOccupants(r.chart.grahas), title: "Chandra (Moon) chart", referenceLabel: "Moon" });
+        } else if (which === "d1" || which === "d9") {
+          if (!lagna) throw new ApiError(400, `chart=${which.toUpperCase()} needs a birth time (tob); use chart=moon for a time-unknown birth.`);
+          svg = which === "d1"
+            ? chartSvg({ style, referenceRashi: lagna.rashi, occupants: grahaOccupants(r.chart.grahas), title: "Rāśi (D1)" })
+            : chartSvg({ style, referenceRashi: lagna.navamsa, occupants: grahaOccupants(r.chart.grahas, (g) => r.chart.grahas.find((x) => x.graha === g.graha)!.navamsa), title: "Navāṁśa (D9)" });
+        } else {
+          throw new ApiError(400, `invalid chart "${which}"; expected D1, D9 or moon.`);
         }
-        // Divisional charts: "all" or a comma list of shodashavarga keys.
-        const vargasRaw = first(query, "vargas");
-        let vargas: readonly string[] | "all" | undefined;
-        if (vargasRaw !== undefined) {
-          if (vargasRaw.toLowerCase() === "all") vargas = "all";
-          else {
-            const list = vargasRaw.split(",").map((v) => v.trim().toUpperCase());
-            const bad = list.filter((v) => !(SHODASHAVARGA as readonly string[]).includes(v));
-            if (bad.length > 0) {
-              throw new ApiError(400, `unknown varga(s) "${bad.join(", ")}"; expected a subset of ${SHODASHAVARGA.join(", ")} or "all".`);
-            }
-            vargas = list;
-          }
-        }
-        const levelsRaw = first(query, "dashaLevels");
-        if (levelsRaw !== undefined && levelsRaw !== "2" && levelsRaw !== "3") {
-          throw new ApiError(400, `invalid dashaLevels "${levelsRaw}"; expected 2 (maha+antar) or 3 (+pratyantar).`);
-        }
-        const dashaLevels = levelsRaw === "3" ? 3 : 2;
-        const nodeAspects = (first(query, "nodeAspects") ?? "none").toLowerCase();
-        if (nodeAspects !== "none" && nodeAspects !== "5-7-9") {
-          throw new ApiError(400, `invalid nodeAspects "${nodeAspects}"; expected "none" (BPHS default) or "5-7-9".`);
-        }
-        const karakasRaw = first(query, "karakas") ?? "8";
-        if (karakasRaw !== "7" && karakasRaw !== "8") {
-          throw new ApiError(400, `invalid karakas "${karakasRaw}"; expected 8 (BPHS, with Rahu) or 7.`);
-        }
-        const { birth, timeKnown } = resolveBirth(dob, tob, loc.timeZone, "dob");
-        const transitAtRaw = first(query, "transitAt");
-        const transitTime = first(query, "transitTime");
-        if (transitTime !== undefined && transitAtRaw === undefined) {
-          throw new ApiError(400, "transitTime needs transitAt (YYYY-MM-DD).");
-        }
-        const transitAt = transitAtRaw === undefined
-          ? undefined
-          : resolveBirth(transitAtRaw, transitTime, loc.timeZone, "transitAt").birth;
-        const chartOpts = { node: nodeRaw, vargas, dashaLevels } as Parameters<typeof kundali>[2];
-        try {
-          const chart = timeKnown
-            ? kundali(birth, loc, chartOpts)
-            : moonKundali(birth, loc, chartOpts);
-          const analysis = kundaliAnalysis(chart, {
-            nodeAspects: nodeAspects as "none" | "5-7-9",
-            karakaScheme: karakasRaw === "7" ? 7 : 8,
-          });
-          const gochara = transitAt
-            ? transits(
-                transitAt,
-                {
-                  chandraLagna: chart.chandraLagna,
-                  lagnaRashi: "lagna" in chart ? chart.lagna.rashi : undefined,
-                  dasha: chart.dasha,
-                },
-                { node: nodeRaw as "mean" | "true" },
-              )
-            : undefined;
-          return {
-            status: 200,
-            body: {
-              input: {
-                dob, tob: tob ?? null, timeUnknown: !timeKnown, location: loc, node: nodeRaw,
-                nodeAspects, karakas: Number(karakasRaw),
-                ...(transitAt ? { transitAt: transitAtRaw, transitTime: transitTime ?? null } : {}),
-              },
-              kundali: chart,
-              analysis,
-              ...(gochara ? { transits: gochara } : {}),
-              note: !timeKnown
-                ? "birth time unknown: Moon-chart mode (bhavas from chandra lagna; no lagna-dependent outputs). Positions computed for local noon; the Moon moves ~13°/day, so janma nakshatra may be uncertain on nakshatra-transition days."
-                : undefined,
-            },
-            cacheSeconds: 31_536_000, // a birth chart is immutable
-          };
-        } catch (e) {
-          throw new ApiError(400, (e as Error).message); // e.g. polar-latitude lagna
-        }
+        return { status: 200, body: svg, contentType: "image/svg+xml; charset=utf-8", cacheSeconds: 31_536_000 };
+      }
+      case "kundali-report": {
+        const r = resolveKundaliRequest(query, { defaultTimeline: true });
+        const name = first(query, "name")?.slice(0, 80);
+        const html = kundaliReportHtml({
+          chart: r.chart,
+          analysis: r.analysis,
+          timeline: r.timeline,
+          name,
+          placeName: r.loc.name,
+          style: resolveChartStyle(query),
+        });
+        return { status: 200, body: html, contentType: "text/html; charset=utf-8", cacheSeconds: 31_536_000 };
       }
       case "guna-milan": {
         // Per-party birth resolution: prefixed params re-routed through the

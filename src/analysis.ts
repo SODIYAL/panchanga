@@ -10,11 +10,17 @@
  *   • classical yogas and doṣa flags (Mangal, Kāla-sarpa, Grahaṇa,
  *     Guru-Cāṇḍāla)
  *   • Jaimini cara-kārakas and the Moon-derived birth profile
+ *   • strengths: Ṣaḍbala, Bhāva bala, Viṁśopaka bala (src/strength.ts)
+ *   • upagrahas, special lagnas, āruḍha padas, kārakāṁśa, avasthās
+ *     (src/points.ts)
+ *   • aṣṭakavarga reductions and piṇḍas; the Nābhasa and further yogas
+ *   • Yoginī daśā and Jaimini Cara daśā (src/dashas-extra.ts)
  *
  * TIME-UNKNOWN CHARTS: the reference rāśi becomes the Moon (chandra lagna),
- * recorded in `reference`; outputs that need the true lagna — aṣṭakavarga
- * (the lagna is a contributor) and bhāva-chalit (needs the ascendant and MC)
- * — are null rather than computed from a stand-in.
+ * recorded in `reference`; outputs that need the true lagna or the time of
+ * day — aṣṭakavarga (the lagna is a contributor), bhāva-chalit, Ṣaḍbala and
+ * Bhāva bala, the upagrahas, special lagnas, āruḍha padas and Cara daśā —
+ * are null rather than computed from a stand-in.
  *
  * Deterministic output only (see the jyotiṣa plan's principle 1): flags,
  * tables and rule statements, never predictive prose.
@@ -35,12 +41,20 @@ import {
 } from "./dignities.js";
 import { aspectedRashis, grahaRashiAspects, type AspectOptions } from "./aspects.js";
 import { bhavaChalit, bhavaTable, siderealMidheaven, type BhavaChalit, type BhavaRow } from "./bhavas.js";
-import { ashtakavarga, type Ashtakavarga } from "./ashtakavarga.js";
+import { ashtakavarga, ashtakavargaShodhana, type Ashtakavarga, type ShodhitaAshtakavarga } from "./ashtakavarga.js";
 import { detectYogas, nodeConjunctionDoshas, type DoshaFlag, type Yoga } from "./yogas.js";
 import { mangalDosha, kalaSarpa, type MangalDosha, type KalaSarpa } from "./doshas.js";
 import { charaKarakas, type CharaKaraka } from "./karakas.js";
 import { janmaProfile, type JanmaProfile } from "./kootas.js";
 import { nakshatraLord } from "./dashas.js";
+import { additionalYogas, kalaSarpaType, nabhasaYogas } from "./yogas-extra.js";
+import { bhavaBala, shadbala, vimshopakaBala, type BhavaBala, type ShadbalaResult, type Vimshopaka } from "./strength.js";
+import {
+  arudhaPadas, avasthas, karakamsha, specialLagnas, upagrahas,
+  type ArudhaPada, type Avastha, type ChartPoint,
+} from "./points.js";
+import { charaDasha, yoginiDasha, type CharaDasha, type YoginiPeriod } from "./dashas-extra.js";
+import { isSevenGraha } from "./dignities.js";
 
 export interface AnalysisOptions extends AspectOptions {
   /** Cara-kāraka scheme: 8 (BPHS, with Rāhu — default) or 7. */
@@ -75,10 +89,30 @@ export interface KundaliAnalysis {
   bhavas: BhavaRow[];
   bhavaChalit: BhavaChalit | null;
   ashtakavarga: Ashtakavarga | null;
+  /** Trikoṇa and ekādhipatya reductions with the piṇḍas; null without a lagna. */
+  ashtakavargaShodhana: ShodhitaAshtakavarga[] | null;
+  /** Ṣaḍbala and Bhāva bala need the birth time; Viṁśopaka does not. */
+  strength: {
+    shadbala: ShadbalaResult | null;
+    bhavaBala: BhavaBala[] | null;
+    vimshopaka: Vimshopaka[];
+  };
+  avasthas: Avastha[];
+  /** Null when the birth time is unknown (all are time-of-day points). */
+  upagrahas: ChartPoint[] | null;
+  specialLagnas: ChartPoint[] | null;
+  arudhaPadas: ArudhaPada[] | null;
+  /** Navāṁśa sign of the Ātmakāraka. */
+  karakamsha: { graha: Graha; rashi: number; rashiName: string };
+  /** Daśā systems beyond Vimśottarī (which is on the chart itself). */
+  dashas: {
+    yogini: YoginiPeriod[];
+    chara: CharaDasha | null;
+  };
   yogas: Yoga[];
   doshas: {
     mangal: MangalDosha;
-    kalaSarpa: KalaSarpa;
+    kalaSarpa: KalaSarpa & { type: string | null };
     others: DoshaFlag[];
   };
   charaKarakas: CharaKaraka[];
@@ -129,6 +163,13 @@ export function kundaliAnalysis(chart: AnyChart, opts: AnalysisOptions = {}): Ku
     };
   });
 
+  const av = lagna ? ashtakavarga(gs, lagna.rashi) : null;
+  const loc = chart.location as GeoLocation;
+  const sb = lagna && chalit ? shadbala(gs, lagna.longitude, chalit.midheaven, chart.birth, loc) : null;
+  const karakas = charaKarakas(gs, karakaScheme);
+  const ks = kalaSarpa(gs);
+  const dignityByGraha = new Map(grahas.map((g) => [g.graha, g]));
+
   return {
     reference: lagna ? "lagna" : "moon",
     referenceRashi: ref,
@@ -137,14 +178,37 @@ export function kundaliAnalysis(chart: AnyChart, opts: AnalysisOptions = {}): Ku
     planetaryWars: planetaryWars(gs),
     bhavas,
     bhavaChalit: chalit,
-    ashtakavarga: lagna ? ashtakavarga(gs, lagna.rashi) : null,
-    yogas: detectYogas(gs, ref, !!lagna),
+    ashtakavarga: av,
+    ashtakavargaShodhana: av ? ashtakavargaShodhana(av, gs) : null,
+    strength: {
+      shadbala: sb,
+      bhavaBala: sb && chalit ? bhavaBala(chalit.bhavas.map((b) => b.madhya), gs, sb) : null,
+      vimshopaka: vimshopakaBala(gs),
+    },
+    avasthas: avasthas(
+      gs,
+      (g) => dignityByGraha.get(g)!.dignity.dignity,
+      (g) => dignityByGraha.get(g)!.combustion?.combust ?? false,
+    ),
+    upagrahas: lagna ? upagrahas(chart.birth, loc, sun.longitude, lagna.rashi) : null,
+    specialLagnas: lagna ? specialLagnas(chart.birth, loc, lagna.rashi) : null,
+    arudhaPadas: lagna ? arudhaPadas(lagna.rashi, gs) : null,
+    karakamsha: karakamsha(karakas[0].graha, gs),
+    dashas: {
+      yogini: yoginiDasha(chart.janma),
+      chara: lagna ? charaDasha(chart.birth, lagna.rashi, gs) : null,
+    },
+    yogas: [
+      ...detectYogas(gs, ref, !!lagna),
+      ...additionalYogas(gs, ref, !!lagna),
+      ...nabhasaYogas(gs.filter((g) => isSevenGraha(g.graha)), lagna ? lagna.rashi : null),
+    ],
     doshas: {
       mangal: mangalDosha(gs, lagna ? lagna.rashi : null),
-      kalaSarpa: kalaSarpa(gs),
+      kalaSarpa: { ...ks, type: ks.present ? kalaSarpaType(houseOf(gs.find((g) => g.graha === "Rahu")!.rashi)) : null },
       others: nodeConjunctionDoshas(gs),
     },
-    charaKarakas: charaKarakas(gs, karakaScheme),
+    charaKarakas: karakas,
     profile: { ...janmaProfile(chart.janma), nakshatraLord: nakshatraLord(chart.janma.janmaNakshatra) },
     conventions: {
       houses: "whole-sign",

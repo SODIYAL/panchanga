@@ -233,3 +233,99 @@ describe("api /kundali — analysis & transits", () => {
     expect(JSON.stringify(badDate.body)).toMatch(/transit date/);
   });
 });
+
+describe("api /kundali — full life chart", () => {
+  const q = { dob: "1990-06-15", tob: "10:00", place: "new-delhi" };
+
+  it("analysis carries strengths, points, further dashas and reductions", () => {
+    const a = (call(q).body as any).analysis;
+    expect(a.strength.shadbala.grahas).toHaveLength(7);
+    expect(a.strength.shadbala.lords.weekday).toBe("Venus"); // a Friday
+    expect(a.strength.bhavaBala).toHaveLength(12);
+    expect(a.strength.vimshopaka).toHaveLength(7);
+    expect(a.upagrahas.map((p: any) => p.key)).toContain("gulika");
+    expect(a.specialLagnas).toHaveLength(3);
+    expect(a.arudhaPadas).toHaveLength(12);
+    expect(a.avasthas).toHaveLength(7);
+    expect(a.karakamsha.graha).toBe(a.charaKarakas[0].graha);
+    expect(a.ashtakavargaShodhana).toHaveLength(7);
+    expect(a.dashas.yogini[0].yogini).toBe("Dhanya");
+    expect(a.dashas.chara.variant).toBe("k-n-rao");
+    expect(a.yogas.some((y: any) => y.category === "nabhasa")).toBe(true);
+    expect(a.doshas.kalaSarpa.type).toBeNull();
+  });
+
+  it("time-unknown charts null out everything that needs the lagna or the time of day", () => {
+    const a = (call({ dob: "1990-06-15", place: "new-delhi" }).body as any).analysis;
+    expect(a.strength.shadbala).toBeNull();
+    expect(a.upagrahas).toBeNull();
+    expect(a.arudhaPadas).toBeNull();
+    expect(a.dashas.chara).toBeNull();
+    expect(a.strength.vimshopaka).toHaveLength(7);
+  });
+
+  it("transitAt adds the five running Vimshottari levels", () => {
+    const b = call({ ...q, transitAt: "2026-12-11" }).body as any;
+    expect(Object.keys(b.transits.dashaLevels)).toEqual(["maha", "antar", "pratyantar", "sookshma", "prana"]);
+    expect(b.transits.dashaLevels.maha.lord).toBe(b.transits.dasha.maha.lord);
+    expect(b.transits.dashaLevels.antar.lord).toBe(b.transits.dasha.antar.lord);
+  });
+
+  it("timeline=life and timeline=YYYY-YYYY give dated Saturn periods and ingresses", () => {
+    const life = call({ ...q, timeline: "life" }).body as any;
+    expect(life.timeline.sadeSati.cycles.length).toBeGreaterThanOrEqual(3);
+    expect(life.timeline.jupiter[0].bindus.sarva).toBeGreaterThan(0);
+    const ten = call({ ...q, timeline: "2020-2029" }).body as any;
+    expect(ten.timeline.saturn[0].at.toISOString().slice(0, 10)).toBe("2020-01-24");
+    expect(ten.timeline.saturn[0].toRashiName).toBe("Makara");
+    expect(call(q).body).not.toHaveProperty("timeline");
+    expect(call({ ...q, timeline: "2029-2020" }).status).toBe(400);
+    expect(call({ ...q, timeline: "1900-2200" }).status).toBe(400);
+    expect(call({ ...q, timeline: "soon" }).status).toBe(400);
+  });
+
+  it("varshaYear returns the annual chart with Muntha and its own analysis", () => {
+    const b = call({ ...q, varshaYear: "2026" }).body as any;
+    expect(b.varshaphal.year).toBe(36);
+    expect(b.varshaphal.pravesha.toISOString().slice(0, 10)).toBe("2026-06-15");
+    expect(b.varshaphal.muntha.rashiName).toBe(b.kundali.lagna.rashiName); // 36 years = three full rounds
+    expect(b.varshaphal.analysis.strength.shadbala.grahas).toHaveLength(7);
+    expect(call({ ...q, varshaYear: "1980" }).status).toBe(400);
+    expect(call({ dob: "1990-06-15", place: "new-delhi", varshaYear: "2026" }).status).toBe(400); // needs tob
+  });
+});
+
+describe("api /kundali-chart and /kundali-report", () => {
+  const q = { dob: "1990-06-15", tob: "10:00", place: "new-delhi" };
+  const chart = (x: Query = {}) => handle("/api/kundali-chart", { ...q, ...x }, NOW);
+  const report = (x: Query = {}) => handle("/api/kundali-report", { ...q, ...x }, NOW);
+
+  it("chart: SVG in both styles, D1 / D9 / moon", () => {
+    const r = chart();
+    expect(r.status).toBe(200);
+    expect(r.contentType).toMatch(/^image\/svg\+xml/);
+    expect(String(r.body)).toMatch(/^<svg[\s\S]*<\/svg>$/);
+    expect(String(chart({ style: "south" }).body)).toContain("Asc");
+    expect(String(chart({ chart: "D9" }).body)).toContain("D9");
+    expect(String(chart({ chart: "moon" }).body)).toContain("Moon");
+    expect(chart({ style: "east" }).status).toBe(400);
+    expect(chart({ chart: "D60" }).status).toBe(400);
+    // Without a birth time only the Moon chart can be drawn.
+    const noTime = handle("/api/kundali-chart", { dob: "1990-06-15", place: "new-delhi" }, NOW);
+    expect(noTime.status).toBe(200);
+    expect(String(noTime.body)).toContain("Chandra");
+    expect(handle("/api/kundali-chart", { dob: "1990-06-15", place: "new-delhi", chart: "D1" }, NOW).status).toBe(400);
+  });
+
+  it("report: printable HTML with the timeline by default, name escaped", () => {
+    const r = report({ name: "<i>Test</i>" });
+    expect(r.status).toBe(200);
+    expect(r.contentType).toMatch(/^text\/html/);
+    const html = String(r.body);
+    expect(html).toContain("&lt;i&gt;Test&lt;/i&gt;");
+    expect(html).not.toContain("<i>Test</i>");
+    expect(html).toContain("Transit timeline");
+    expect(html).toContain("New Delhi");
+    expect(report({ dob: "nope" }).status).toBe(400);
+  });
+});

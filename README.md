@@ -161,7 +161,10 @@ siderealSunRashi(t); // sidereal rāśi index of the Sun: 0 = Mesha … 11 = Mī
 ### Cast a janma-kuṇḍalī / match horoscopes
 
 ```ts
-import { kundali, kundaliAnalysis, transits, gunaMilan, janmaFacts, localCivilTimeToUTC } from "panchanga";
+import {
+  kundali, kundaliAnalysis, transits, dashaAt, lifeTimeline, varshaphal, chartSvg, grahaOccupants, kundaliReportHtml,
+  gunaMilan, janmaFacts, localCivilTimeToUTC,
+} from "panchanga";
 
 const birth = localCivilTimeToUTC(1996, 8, 15, 9, 30, "Asia/Kolkata"); // local wall clock → UTC
 const chart = kundali(birth, newDelhi, { vargas: "all", dashaLevels: 3 });
@@ -181,9 +184,29 @@ a.yogas;         // Mahāpuruṣa, Gaja-kesarī, Candra/Sūrya, Rāja, Dhana, Vi
 a.doshas;        // Mangal, Kāla-sarpa, Grahaṇa, Guru-Cāṇḍāla
 a.charaKarakas;  // Jaimini Ātmakāraka … Dārakāraka
 a.profile;       // varṇa, vaśya, yoni, gaṇa, nāḍī, tattva
+a.strength;      // Ṣaḍbala (+ Iṣṭa/Kaṣṭa), Bhāva bala, Viṁśopaka bala
+a.avasthas;      // Bālādi, Jāgradādi, Dīptādi states
+a.upagrahas;     // Dhūma … Upaketu, Kāla, Mṛtyu, Ardhaprahara, Yamaghaṇṭaka, Gulika, Māndi
+a.specialLagnas; // Bhāva, Horā, Ghaṭī lagna
+a.arudhaPadas;   // A1 (Āruḍha lagna) … A12 (Upapada); a.karakamsha
+a.ashtakavargaShodhana; // trikoṇa + ekādhipatya reductions, piṇḍas
+a.dashas;        // Yoginī daśā, Jaimini Cara daśā (K. N. Rao's reading)
 
 // Gocara against the natal chart: positions, Sāḍe-sātī, running daśā
 const now = transits(new Date(), { chandraLagna: chart.chandraLagna, lagnaRashi: chart.lagna.rashi, dasha: chart.dasha });
+
+// The five Vimśottarī levels (mahā … prāṇa) running at an instant
+dashaAt(chart.janma, new Date());
+
+// A life-long dated timeline: Saturn / Jupiter / Rāhu sign changes, Sāḍe-sātī and ḍhaiyā periods
+const life = lifeTimeline({ chandraLagna: chart.chandraLagna, lagnaRashi: chart.lagna.rashi }, birth, new Date("2096-08-15"));
+
+// Varṣaphala: the annual chart after 30 completed years — varṣa-praveśa, Munthā, the five office-bearers
+const year = varshaphal(chart, 30);
+
+// Draw it: North or South Indian SVG, or a whole printable HTML report
+const svg = chartSvg({ style: "north", referenceRashi: chart.lagna.rashi, occupants: grahaOccupants(chart.grahas) });
+const html = kundaliReportHtml({ chart, analysis: a, timeline: life, name: "…" });
 
 const groom = janmaFacts(birth, newDelhi);
 const bride = janmaFacts(localCivilTimeToUTC(1998, 12, 3, 19, 50, "Asia/Kolkata"), newDelhi);
@@ -203,7 +226,10 @@ GET /api/panchanga?date=YYYY-MM-DD&place=calgary      → the day's pañcāṅga
 GET /api/festivals?year=2026&place=calgary            → the year's festival dates
 GET /api/eclipses?year=2026&place=calgary             → grahaṇas (eclipses)
 GET /api/kundali?dob=1996-08-15&tob=09:30&place=calgary → janma-kundali + full analysis
-                                                        (&vargas=all&dashaLevels=3&transitAt=YYYY-MM-DD)
+                                                        (&vargas=all&dashaLevels=3&transitAt=YYYY-MM-DD
+                                                         &timeline=life|YYYY-YYYY&varshaYear=YYYY)
+GET /api/kundali-chart?dob=…&tob=…&place=…&chart=D1|D9|moon&style=north|south → the chart as SVG
+GET /api/kundali-report?dob=…&tob=…&place=…&name=… → printable HTML janma-kundali report
 GET /api/guna-milan?groomDob=…&groomPlace=…&brideDob=…&bridePlace=… → 36-guna matching
 GET /api/calendar.ics?place=calgary                  → subscribable iCalendar feed
 GET /api/places?q=austin                             → search the supported cities
