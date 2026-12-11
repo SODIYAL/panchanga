@@ -74,6 +74,7 @@ export type YogaCategory =
   | "viparita"
   | "parivartana"
   | "neecha-bhanga"
+  | "nabhasa"
   | "other";
 
 export interface Yoga {

@@ -144,3 +144,96 @@ export function ashtakavarga(
     rashiNames: RASHI_NAMES,
   };
 }
+
+// ───────────────────────────────────────────────────────────────────────────
+// Śodhana (reductions) and piṇḍa
+// ───────────────────────────────────────────────────────────────────────────
+//
+// BPHS, Trikoṇa-śodhana and Ekādhipatya-śodhana adhyāyas, in the procedure of
+// B. V. Raman, "Ashtakavarga System of Prediction". Applied to each graha's
+// Bhinnāṣṭakavarga, in this order:
+//
+// 1. TRIKOṆA ŚODHANA — within each trine of signs (Meṣa-Siṁha-Dhanu, …): if
+//    any of the three has no bindus, nothing changes; otherwise the smallest
+//    of the three figures is subtracted from all three.
+//
+// 2. EKĀDHIPATYA ŚODHANA — for each pair of signs owned by one graha (Karka
+//    and Siṁha have single owners and are untouched), on the trikoṇa-reduced
+//    figures, "occupied" meaning any of the nine grahas sits in the sign:
+//      • either figure is zero, or both signs are occupied → no change;
+//      • one occupied, one not: if the unoccupied figure is the larger it is
+//        reduced to the occupied figure, otherwise it is removed (set to 0);
+//      • both unoccupied: equal figures are both removed; unequal ones are
+//        both set to the smaller.
+//
+// 3. PIṆḌA — rāśi-piṇḍa = Σ reduced bindus × the sign's multiplier (Meṣa 7,
+//    Vṛṣabha 10, Mithuna 8, Karka 4, Siṁha 10, Kanyā 5, Tulā 7, Vṛścika 8,
+//    Dhanu 9, Makara 5, Kumbha 11, Mīna 12); graha-piṇḍa = Σ over the seven
+//    grahas of the reduced bindus in the sign each occupies × its multiplier
+//    (Sun 5, Moon 5, Mars 8, Mercury 5, Jupiter 10, Venus 7, Saturn 5);
+//    śodhya-piṇḍa = their sum.
+
+export const RASHI_GUNAKARA: readonly number[] = [7, 10, 8, 4, 10, 5, 7, 8, 9, 5, 11, 12];
+export const GRAHA_GUNAKARA: Record<SevenGraha, number> = {
+  Sun: 5, Moon: 5, Mars: 8, Mercury: 5, Jupiter: 10, Venus: 7, Saturn: 5,
+};
+
+/** Trikoṇa śodhana of one 12-sign bindu row. */
+export function trikonaShodhana(byRashi: readonly number[]): number[] {
+  const out = [...byRashi];
+  for (let r = 0; r < 4; r++) {
+    const trine = [r, r + 4, r + 8];
+    const min = Math.min(...trine.map((i) => out[i]));
+    if (min === 0) continue;
+    for (const i of trine) out[i] -= min;
+  }
+  return out;
+}
+
+/** The five sign pairs with a common lord. */
+const EKADHIPATYA_PAIRS: readonly [number, number][] = [[0, 7], [1, 6], [2, 5], [8, 11], [9, 10]];
+
+/** Ekādhipatya śodhana of a trikoṇa-reduced row; `occupied[r]` = a graha sits in sign r. */
+export function ekadhipatyaShodhana(reduced: readonly number[], occupied: readonly boolean[]): number[] {
+  const out = [...reduced];
+  for (const [a, b] of EKADHIPATYA_PAIRS) {
+    if (out[a] === 0 || out[b] === 0) continue;
+    if (occupied[a] && occupied[b]) continue;
+    if (!occupied[a] && !occupied[b]) {
+      if (out[a] === out[b]) out[a] = out[b] = 0;
+      else out[a] = out[b] = Math.min(out[a], out[b]);
+      continue;
+    }
+    const occ = occupied[a] ? a : b;
+    const free = occupied[a] ? b : a;
+    out[free] = out[free] > out[occ] ? out[occ] : 0;
+  }
+  return out;
+}
+
+export interface ShodhitaAshtakavarga {
+  graha: SevenGraha;
+  trikona: number[];
+  ekadhipatya: number[];
+  rashiPinda: number;
+  grahaPinda: number;
+  shodhyaPinda: number;
+}
+
+/** Both reductions and the piṇḍas for every graha's Bhinnāṣṭakavarga. */
+export function ashtakavargaShodhana(
+  av: Ashtakavarga,
+  placements: readonly { graha: string; rashi: number }[],
+): ShodhitaAshtakavarga[] {
+  const occupied = Array.from({ length: 12 }, (_, r) => placements.some((p) => p.rashi === r));
+  return av.bhinna.map((b) => {
+    const trikona = trikonaShodhana(b.byRashi);
+    const ekadhipatya = ekadhipatyaShodhana(trikona, occupied);
+    const rashiPinda = ekadhipatya.reduce((s, v, r) => s + v * RASHI_GUNAKARA[r], 0);
+    const grahaPinda = SEVEN_GRAHAS.reduce(
+      (s, g) => s + ekadhipatya[placements.find((p) => p.graha === g)!.rashi] * GRAHA_GUNAKARA[g],
+      0,
+    );
+    return { graha: b.graha, trikona, ekadhipatya, rashiPinda, grahaPinda, shodhyaPinda: rashiPinda + grahaPinda };
+  });
+}
