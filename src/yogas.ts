@@ -39,7 +39,9 @@
  *    11th.
  *  • Viparīta rāja yoga — Uttara-Kālāmṛta: lord of the 6th, 8th or 12th
  *    placed in the 6th, 8th or 12th → Harṣa (6th lord), Saraḷa (8th),
- *    Vimala (12th).
+ *    Vimala (12th). A graha that also rules the lagna (e.g. Mars for Meṣa)
+ *    is NOT excluded, though some authorities exclude it; the rule text
+ *    names the lordship so a consumer can apply the stricter reading.
  *  • Parivartana — Phaladīpikā ch. 6: two grahas each in the other's sign;
  *    Mahā (both lords of 1/2/4/5/7/9/10/11), Khala (one is the 3rd lord),
  *    Dainya (one is the 6th/8th/12th lord).
@@ -47,7 +49,8 @@
  *    its debilitation sign, or the lord of its exaltation sign, or the graha
  *    exalted in that sign, in a kendra from the lagna or the Moon; or the
  *    debilitated graha exalted in the navāṁśa. Each satisfied condition is
- *    listed.
+ *    listed. A graha never cancels itself, and the Moon is not counted as
+ *    being in a kendra from the Moon.
  */
 
 import type { Graha } from "./grahas.js";
@@ -169,7 +172,8 @@ export function detectYogas(placements: readonly YogaPlacement[], ref: number, l
     const kFromMoon = sevenOthers.filter((p) => KENDRA.has(houseFrom(moon, p.rashi)));
     if (kFromMoon.length) cancellation.push(`${kFromMoon.map((p) => p.graha).join(", ")} in a kendra from the Moon`);
     if (lagnaKnown) {
-      const kFromLagna = placements.filter((p) => isSevenGraha(p.graha) && KENDRA.has(house(p.graha)));
+      // The Moon is the subject of the yoga, so it cannot be its own canceller.
+      const kFromLagna = sevenOthers.filter((p) => KENDRA.has(house(p.graha)));
       if (kFromLagna.length) cancellation.push(`${kFromLagna.map((p) => p.graha).join(", ")} in a kendra from the lagna`);
     }
     out.push({
@@ -306,9 +310,11 @@ export function detectYogas(placements: readonly YogaPlacement[], ref: number, l
   }
 
   // ── Nīca-bhaṅga ─────────────────────────────────────────────────────────
+  // The Moon is trivially in the 1st from itself, so when the cancelling
+  // graha IS the Moon only its kendra position from the lagna can count.
   const inKendraFromRefOrMoon = (g: SevenGraha): string | null => {
     if (lagnaKnown && KENDRA.has(house(g))) return "a kendra from the lagna";
-    if (KENDRA.has(houseFrom(moon, P(g).rashi))) return "a kendra from the Moon";
+    if (g !== "Moon" && KENDRA.has(houseFrom(moon, P(g).rashi))) return "a kendra from the Moon";
     return null;
   };
   for (const g of SEVEN_GRAHAS) {
@@ -319,7 +325,8 @@ export function detectYogas(placements: readonly YogaPlacement[], ref: number, l
     const w1 = inKendraFromRefOrMoon(debLord);
     if (w1) reasons.push(`${debLord}, lord of the debilitation sign, in ${w1}`);
     const exLord = rashiLord(EXALTATION[g].rashi);
-    const w2 = inKendraFromRefOrMoon(exLord);
+    // Mercury rules its own exaltation sign; a graha cannot cancel itself.
+    const w2 = exLord === g ? null : inKendraFromRefOrMoon(exLord);
     if (w2 && exLord !== debLord) reasons.push(`${exLord}, lord of ${g}'s exaltation sign, in ${w2}`);
     const exaltedHere = SEVEN_GRAHAS.find((x) => EXALTATION[x].rashi === r);
     if (exaltedHere && exaltedHere !== g) {

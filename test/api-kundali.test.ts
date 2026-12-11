@@ -225,5 +225,11 @@ describe("api /kundali — analysis & transits", () => {
     expect(call({ dob: "2026-01-23", place: "new-delhi", karakas: "9" }).status).toBe(400);
     expect(call({ dob: "2026-01-23", place: "new-delhi", transitAt: "2026-13-01" }).status).toBe(400);
     expect(call({ dob: "2026-01-23", place: "new-delhi", transitTime: "10:00" }).status).toBe(400);
+    // Transit errors name the transit parameters, not the birth ones.
+    const badTime = call({ dob: "2026-01-23", place: "new-delhi", transitAt: "2026-12-11", transitTime: "25:00" });
+    expect(badTime.status).toBe(400);
+    expect(JSON.stringify(badTime.body)).toMatch(/invalid transitTime/);
+    const badDate = call({ dob: "2026-01-23", place: "new-delhi", transitAt: "11-12-2026" });
+    expect(JSON.stringify(badDate.body)).toMatch(/transit date/);
   });
 });

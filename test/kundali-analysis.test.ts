@@ -262,6 +262,11 @@ describe("yogas", () => {
     const kem = detectYogas(chartOf({ ...base, Moon: 0, Rahu: 1, Ketu: 7 }), 0, true).find((y) => y.key === "kemadruma")!;
     expect(kem).toBeDefined();
     expect(kem.cancellation!.join(" ")).toMatch(/kendra from the Moon/);
+    // The Moon in a kendra from the lagna is not its own cancellation.
+    const lone = { Sun: 2, Mars: 2, Mercury: 2, Jupiter: 2, Venus: 2, Saturn: 2, Rahu: 5, Ketu: 11 };
+    const bare = detectYogas(chartOf({ ...lone, Moon: 0 }), 0, true).find((y) => y.key === "kemadruma")!;
+    expect(bare).toBeDefined();
+    expect(bare.cancellation).toBeUndefined();
   });
   it("Sūrya yogas ignore the Moon", () => {
     const c = chartOf({ Sun: 0, Moon: 1, Mars: 5, Mercury: 5, Jupiter: 5, Venus: 5, Saturn: 5 });
@@ -304,6 +309,24 @@ describe("yogas", () => {
     const y = detectYogas(chartOf({ Saturn: 0, Mars: 3 }), 0, true).find((x) => x.key === "neecha-bhanga-saturn");
     expect(y).toBeDefined();
     expect(y!.rule).toMatch(/Mars, lord of the debilitation sign/);
+  });
+  it("Nīca-bhaṅga: the Moon is not in a kendra from itself, and no graha cancels itself", () => {
+    const nb = (m: Parameters<typeof chartOf>[0], ref: number, g: string) =>
+      detectYogas(chartOf(m), ref, true).find((x) => x.key === `neecha-bhanga-${g}`);
+    // Mars debilitated in Karka (lord: Moon). Mithuna lagna, Moon in Vṛṣabha (12th);
+    // Saturn and Jupiter in Tulā, outside every kendra: nothing cancels.
+    const none = { Sun: 4, Mercury: 4, Venus: 4, Saturn: 6, Jupiter: 6, Rahu: 6, Ketu: 0 };
+    expect(nb({ ...none, Mars: 3, Moon: 1 }, 2, "mars")).toBeUndefined();
+    // Same chart with the Moon in Mithuna (the lagna, a kendra) → cancelled via the lagna.
+    expect(nb({ ...none, Mars: 3, Moon: 2 }, 2, "mars")!.rule).toMatch(/Moon, lord of the debilitation sign, in a kendra from the lagna/);
+    // Jupiter debilitated in Makara: the Moon (lord of Karka, its exaltation sign) must
+    // not count from itself.
+    const j = nb({ Sun: 4, Mercury: 4, Venus: 4, Saturn: 6, Mars: 6, Rahu: 6, Ketu: 0, Jupiter: 9, Moon: 1 }, 2, "jupiter");
+    expect(j === undefined || !/Moon, lord/.test(j.rule)).toBe(true);
+    // Mercury debilitated in Mīna, in the lagna: it is lord of its own exaltation sign
+    // and must not be listed as its own cancellation.
+    const m = nb({ Mercury: 11, Jupiter: 4, Moon: 1, Sun: 10, Venus: 10, Mars: 4, Saturn: 4, Rahu: 6, Ketu: 0 }, 11, "mercury");
+    expect(m === undefined || !/Mercury, lord/.test(m.rule)).toBe(true);
   });
   it("node conjunction doṣas", () => {
     const f = nodeConjunctionDoshas(chartOf({ Sun: 2, Rahu: 2, Ketu: 8, Jupiter: 8 }));

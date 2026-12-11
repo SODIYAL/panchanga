@@ -296,8 +296,9 @@ function resolveBirth(
   tz: string,
   label: string,
 ): { birth: Date; timeKnown: boolean } {
+  const transit = label === "transitAt";
   if (!dob || !/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
-    throw new ApiError(400, `invalid or missing ${label} "${dob ?? ""}"; expected YYYY-MM-DD (local birth date).`);
+    throw new ApiError(400, `invalid or missing ${label} "${dob ?? ""}"; expected YYYY-MM-DD (local ${transit ? "transit" : "birth"} date).`);
   }
   const [y, m, d] = dob.split("-").map(Number);
   const check = new Date(Date.UTC(y, m - 1, d));
@@ -308,7 +309,12 @@ function resolveBirth(
     throw new ApiError(400, `${label} year ${y} is outside the validated 1900–2200 range.`);
   }
   if (tob !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(tob)) {
-    throw new ApiError(400, `invalid ${label.replace("Dob", "Tob").replace("dob", "tob")} "${tob}"; expected HH:MM (24h), or omit if unknown.`);
+    throw new ApiError(
+      400,
+      transit
+        ? `invalid transitTime "${tob}"; expected HH:MM (24h, local), or omit for local noon.`
+        : `invalid ${label.replace("Dob", "Tob").replace("dob", "tob")} "${tob}"; expected HH:MM (24h), or omit if unknown.`,
+    );
   }
   const [hh, mm] = (tob ?? "12:00").split(":").map(Number);
   return { birth: localCivilTimeToUTC(y, m, d, hh, mm, tz), timeKnown: tob !== undefined };
